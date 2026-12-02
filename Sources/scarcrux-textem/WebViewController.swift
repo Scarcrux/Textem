@@ -602,6 +602,9 @@ final class WebViewController: NSViewController {
         guard !AppLock.shared.isLocked, bridgeReady, activeReply == nil, !replyQueue.isEmpty else { return }
         let reply = replyQueue.removeFirst()
         activeReply = reply
+        #if DEBUG
+        VMHarness.record("reply-started", ["conversation": reply.conversationID])
+        #endif
         nativeSendReplyID = nil
         replyWasDispatched = false
         // The script is built by ReplyAutomation so the exact text injected here
@@ -738,6 +741,11 @@ final class WebViewController: NSViewController {
     // notifies (with the redacted, lock-safe banner).
     #if DEBUG
     var harnessWebView: WKWebView? { isViewLoaded ? webView : nil }
+    func harnessPressCopyCode() -> Bool {
+        guard let bar = codeBar, !bar.isHidden, bar.copyButton.isEnabled else { return false }
+        bar.copyButton.performClick(nil)
+        return true
+    }
     #endif
 
     static func shouldNotify(appActive: Bool, locked: Bool, muted: Bool) -> Bool {

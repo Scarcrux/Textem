@@ -1,0 +1,99 @@
+#!/bin/bash
+# Runs INSIDE the textem-sequoia-qa VM (never on the owner's Mac). Launches the
+# DEBUG Textem.app with the VM harness for each check, once clean and once with
+# that check's planted defect, and prints one verdict line per run:
+#   CHECK <name> plant=<none|name> RESULT=<pass|fail> <why>
+# A check is valid only if it passes clean AND fails with its plant.
+# Pure bash + plutil (no python, jq or Xcode in the guest).
+set -uo pipefail
+here="$(cd "$(dirname "$0")" && pwd)"
+APP="$here/Textem.app"; FIXTURE="$here/fixture.html"
+H="$HOME/textem-vm-harness"; BUNDLE=com.scarcrux.textem
+n=0
+
+cmd() {   # cmd '<json without id>' -> waits for and prints the reply JSON file path
+  n=$((n+1)); local id="c$n"
+  printf '{"id":"%s",%s}' "$id" "$1" > "$H/in/.$id.tmp" && mv "$H/in/.$id.tmp" "$H/in/$id.json"
+  for _ in $(seq 1 80); do [ -f "$H/out/$id.json" ] && { echo "$H/out/$id.json"; return 0; }; sleep 0.25; done
+  echo "TIMEOUT $id" >&2; return 1
+}
+field() { plutil -extract "$2" raw -o - "$1" 2>/dev/null; }    # field <json file> <key>
+js() { cmd "\"op\":\"js\",\"source\":\"$1\""; }   # sources use single quotes only
+event_count() { grep -c "\"event\":\"$1\"" "$H/events.jsonl" 2>/dev/null || echo 0; }
+wait_event() {  # wait_event <event> [seconds] -> 0 when one is logged
+  for _ in $(seq 1 $(( ${2:-10} * 4 ))); do [ "$(event_count "$1")" -gt 0 ] && return 0; sleep 0.25; done; return 1
+}
+last_event() { grep "\"event\":\"$1\"" "$H/events.jsonl" | tail -1; }
+
+launch() {  # launch <plant|none> <locked:0|1>
+  pkill -x Textem 2>/dev/null; sleep 1
+  rm -rf "$H"; mkdir -p "$H/in" "$H/out"
+  defaults delete "$BUNDLE" >/dev/null 2>&1
+  defaults write "$BUNDLE" hasSeenOnboarding -bool true
+  defaults write "$BUNDLE" requireAppUnlock -bool "$([ "$2" = 1 ] && echo true || echo false)"
+  local plant_env=(); [ "$1" != none ] && plant_env=(--env "TEXTEM_PLANT=$1")
+  open -n "$APP" --env TEXTEM_VM_HARNESS=1 --env "TEXTEM_VM_HARNESS_DIR=$H" \
+    --env "TEXTEM_VM_FIXTURE=$FIXTURE" "${plant_env[@]}"
+  wait_event started 20 || { echo "launch failed"; return 1; }
+  sleep 3   # let the fixture load and the bridge report
+}
+verdict() { echo "CHECK $1 plant=$2 RESULT=$3 $4"; }
+
+# 1. Locked banner: Reply only, no Copy Code, redacted.
+check_locked_banner() {
+  launch "$1" 1 || { verdict locked-banner "$1" fail "launch"; return; }
+  js "fixture.receive('B','Bank Alerts','Your code is 482913')" >/dev/null
+  wait_event notification 10
+  local e; e=$(last_event notification)
+  if [[ "$e" == *'"category":"textem.message"'* && "$e" == *'"redacted":true'* ]]; then
+    verdict locked-banner "$1" pass "category=textem.message redacted"
+  else verdict locked-banner "$1" fail "event: ${e:-none}"; fi
+}
+
+# 2. Notification click while locked: unlock happens BEFORE the thread opens.
+check_open_after_unlock() {
+  launch "$1" 1 || { verdict open-after-unlock "$1" fail "launch"; return; }
+  cmd '"op":"open-from-notification","conversation":"B"' >/dev/null
+  wait_event opened 10
+  local auth opened; auth=$(grep -n '"event":"auth"' "$H/events.jsonl" | head -1 | cut -d: -f1)
+  opened=$(grep -n '"event":"opened"' "$H/events.jsonl" | head -1 | cut -d: -f1)
+  local o; o=$(last_event opened)
+  if [ -n "$auth" ] && [ -n "$opened" ] && [ "$auth" -lt "$opened" ] && [[ "$o" == *'"locked":false'* ]]; then
+    verdict open-after-unlock "$1" pass "auth before open, opened unlocked"
+  else verdict open-after-unlock "$1" fail "auth=${auth:-none} opened=${opened:-none} $o"; fi
+}
+
+# 3. Reply interrupted by a lock: after unlock, Textem says what happened.
+check_interrupted_reply() {
+  launch "$1" 0 || { verdict interrupted-reply "$1" fail "launch"; return; }
+  cmd '"op":"reply","conversation":"A","text":"On my way"' >/dev/null &
+  wait_event reply-started 10 || { verdict interrupted-reply "$1" fail "reply never started"; return; }
+  cmd '"op":"lock"' >/dev/null; sleep 1
+  cmd '"op":"unlock"' >/dev/null; sleep 2
+  local e; e=$(grep '"event":"notification"' "$H/events.jsonl" | grep '"kind":"info"' | tail -1)
+  if [[ "$e" == *"Textem locked before sending"* || "$e" == *"Reply status unknown"* ]]; then
+    verdict interrupted-reply "$1" pass "notice shown after unlock"
+  else verdict interrupted-reply "$1" fail "info: ${e:-none}"; fi
+}
+
+# 4. In-conversation prompt for an incoming code, and its Copy Code works.
+check_code_prompt() {
+  launch "$1" 0 || { verdict code-prompt "$1" fail "launch"; return; }
+  js "fixture.open('B')" >/dev/null; sleep 1
+  js "fixture.receive('B','Bank Alerts','Your code is 482913')" >/dev/null
+  wait_event code-prompt 10
+  local pressed state paste
+  pressed=$(field "$(cmd '"op":"copy-code"')" ok); sleep 1
+  state=$(cmd '"op":"state"'); paste=$(field "$state" pasteboard)
+  if [ "$(event_count code-prompt)" -gt 0 ] && [ "$pressed" = true ] && [ "$paste" = 482913 ]; then
+    verdict code-prompt "$1" pass "prompt shown, copied"
+  else verdict code-prompt "$1" fail "prompts=$(event_count code-prompt) pressed=$pressed paste=${paste:-empty}"; fi
+}
+
+case "${1:-all}" in
+  all) for c in locked_banner:keep-code-category open_after_unlock:open-while-locked \
+                interrupted_reply:drop-interrupt-notice code_prompt:suppress-code-prompt; do
+         "check_${c%%:*}" none; "check_${c%%:*}" "${c##*:}"; done ;;
+  *) "check_$1" "${2:-none}" ;;
+esac
+pkill -x Textem 2>/dev/null; true

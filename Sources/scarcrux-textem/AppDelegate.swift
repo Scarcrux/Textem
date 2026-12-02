@@ -210,6 +210,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     #if DEBUG
     var harnessWebView: WKWebView? { windowController?.webViewController.harnessWebView }
     var harnessMainWindow: NSWindow? { windowController?.window }
+    func harnessPressCopyCode() -> Bool { windowController?.webViewController.harnessPressCopyCode() ?? false }
     #endif
 
     @objc func lockTextem(_ sender: Any?) {

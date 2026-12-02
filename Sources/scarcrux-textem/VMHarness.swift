@@ -126,6 +126,27 @@ enum VMHarness {
         case "deny-next-unlock":
             denyNextUnlock = true
             reply(id, ["ok": true])
+        case "reply":
+            // A notification Reply, through the real handler and unlock gate.
+            guard let text = command["text"] as? String, let conversation = command["conversation"] as? String
+            else { reply(id, ["ok": false, "error": "reply needs text and conversation"]); return }
+            Task { @MainActor in
+                await NotificationManager.shared.performReply(text, accountID: AccountStore.shared.active.id,
+                                                              conversationID: conversation)
+                reply(id, ["ok": true])
+            }
+        case "open-from-notification":
+            // A notification click, through the real handler and unlock gate.
+            guard let conversation = command["conversation"] as? String
+            else { reply(id, ["ok": false, "error": "needs conversation"]); return }
+            Task { @MainActor in
+                await NotificationManager.shared.performOpen(accountID: AccountStore.shared.active.id,
+                                                             conversationID: conversation)
+                reply(id, ["ok": true])
+            }
+        case "copy-code":
+            // Press the in-conversation prompt's Copy Code button.
+            reply(id, ["ok": delegate?.harnessPressCopyCode() ?? false])
         case "state":
             reply(id, state())
         case "js":

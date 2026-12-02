@@ -182,6 +182,19 @@ final class NotificationManager: NSObject {
         center.removeAllDeliveredNotifications()
     }
 
+    // The notification's Reply action and click. The VM harness calls these
+    // directly, so it exercises the same unlock gate as a real notification.
+    func performReply(_ text: String, accountID: UUID?, conversationID: String?) async {
+        guard await unlockForNotificationAction() else { return }
+        onReply?(text, accountID, conversationID)
+    }
+
+    func performOpen(accountID: UUID?, conversationID: String?) async {
+        guard await unlockForNotificationAction() else { return }
+        NSApp.activate(ignoringOtherApps: true)
+        onOpen?(accountID, conversationID)
+    }
+
     private func unlockForNotificationAction() async -> Bool {
         if HarnessPlant.openWhileLocked.isPlanted { return true }
         return await AppLock.shared.authorizeAction {
@@ -218,8 +231,10 @@ final class NotificationManager: NSObject {
         if let code, !redacted { rememberCode(code, forNotification: requestID) }
         NotificationDiagnostics.record("request_" + kind)
         #if DEBUG
+        // Info bodies are Textem's own status text (no message content).
         VMHarness.record("notification", ["kind": kind, "category": content.categoryIdentifier,
-                                          "redacted": redacted, "title": content.title])
+                                          "redacted": redacted, "title": content.title,
+                                          "body": kind == "info" ? content.body : ""])
         #endif
         UNUserNotificationCenter.current().add(request) { error in
             Task { @MainActor in
@@ -285,19 +300,12 @@ extension NotificationManager: UNUserNotificationCenterDelegate {
            let textResponse = response as? UNTextInputNotificationResponse {
             let text = textResponse.userText
             completionHandler()
-            Task { @MainActor in
-                guard await self.unlockForNotificationAction() else { return }
-                self.onReply?(text, accountID, conversationID)
-            }
+            Task { @MainActor in await self.performReply(text, accountID: accountID, conversationID: conversationID) }
             return
         }
 
         completionHandler()
         guard response.actionIdentifier == UNNotificationDefaultActionIdentifier else { return }
-        Task { @MainActor in
-            guard await self.unlockForNotificationAction() else { return }
-            NSApp.activate(ignoringOtherApps: true)
-            self.onOpen?(accountID, conversationID)
-        }
+        Task { @MainActor in await self.performOpen(accountID: accountID, conversationID: conversationID) }
     }
 }
