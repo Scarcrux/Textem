@@ -183,7 +183,8 @@ final class NotificationManager: NSObject {
     }
 
     private func unlockForNotificationAction() async -> Bool {
-        await AppLock.shared.authorizeAction {
+        if HarnessPlant.openWhileLocked.isPlanted { return true }
+        return await AppLock.shared.authorizeAction {
             await onUnlockRequired?() == true
         }
     }
@@ -200,6 +201,7 @@ final class NotificationManager: NSObject {
         content.body = "Unlock Textem to see details."
         content.attachments = []
         content.userInfo[Self.redactedKey] = true
+        guard !HarnessPlant.keepCodeCategory.isPlanted else { return }
         switch content.categoryIdentifier {
         case messageCategoryID, messageWithCodeCategoryID: content.categoryIdentifier = messageCategoryID
         default: content.categoryIdentifier = ""
@@ -215,6 +217,10 @@ final class NotificationManager: NSObject {
         // A redacted banner offers no Copy Code, so don't keep its code.
         if let code, !redacted { rememberCode(code, forNotification: requestID) }
         NotificationDiagnostics.record("request_" + kind)
+        #if DEBUG
+        VMHarness.record("notification", ["kind": kind, "category": content.categoryIdentifier,
+                                          "redacted": redacted, "title": content.title])
+        #endif
         UNUserNotificationCenter.current().add(request) { error in
             Task { @MainActor in
                 if !redacted && AppLock.shared.isLocked {

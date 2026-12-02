@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import WebKit
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemValidation {
@@ -140,6 +141,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         }
         // First-run: steer the user away from the passkey dead-end.
         launchFinished = true
+        #if DEBUG
+        VMHarness.start(delegate: self)
+        #endif
         offerUnlockForFocusedWindow()
         if !Preferences.hasSeenOnboarding && !appLock.isLocked {
             showOnboarding()
@@ -187,6 +191,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     private func copyFreshCodeFromShortcut() async {
         // Unlock through the macOS prompt alone. Raising Textem here would pull
         // the person out of the app they're about to paste the code into.
+        if HarnessPlant.shortcutRaisesWindow.isPlanted, appLock.isLocked { showMainWindow() }
+        #if DEBUG
+        VMHarness.record("shortcut", ["locked": appLock.isLocked])
+        #endif
         guard isGlobalCodeShortcutRegistered,
               await appLock.authorizeAction(asking: { await self.appLock.unlock() }),
               !appLock.isLocked, isGlobalCodeShortcutRegistered else { return }
@@ -198,6 +206,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         CodeClipboard.copy(code)
         NotificationManager.shared.notifyInfo("Verification code copied")
     }
+
+    #if DEBUG
+    var harnessWebView: WKWebView? { windowController?.webViewController.harnessWebView }
+    var harnessMainWindow: NSWindow? { windowController?.window }
+    #endif
 
     @objc func lockTextem(_ sender: Any?) {
         appLock.lock()

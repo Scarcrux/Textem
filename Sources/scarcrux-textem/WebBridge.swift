@@ -10,7 +10,6 @@ enum WebBridge {
     static let phoneImageRouteScript = """
     (() => {
       \(ConversationDOM.helpers)
-      \(ConversationCodePrompt.reader)
       const rows = document.querySelectorAll('mws-conversation-list-item [aria-selected="true"][href]');
       if (rows.length !== 1 || !/use\\s+the\\s+google\\s+messages\\s+app\\s+on\\s+your\\s+phone\\s+to\\s+chat\\s+with/i.test(document.body.innerText || '')) return '';
       const page = document.createElement('a'); page.href = location.href;
@@ -27,6 +26,8 @@ enum WebBridge {
 
       var HANDLER = 'textem';
       \(ConversationDOM.helpers)
+      // report() calls textemCodeContext(); it must be defined in THIS script.
+      \(ConversationCodePrompt.reader)
       function post(obj) {
         try { window.webkit.messageHandlers[HANDLER].postMessage(obj); } catch (e) {}
       }

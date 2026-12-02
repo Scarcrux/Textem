@@ -516,6 +516,12 @@ final class WebViewController: NSViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         guard !OfflineMode.enabled else { return }
+        #if DEBUG
+        if let fixture = VMHarness.fixtureHTML() {
+            webView.loadHTMLString(fixture, baseURL: VMHarness.fixtureBaseURL)
+            return
+        }
+        #endif
         webView.load(URLRequest(url: initialURL ?? Self.entryURL))
         // Diagnostic (TEXTEM_SELFCHECK=1): dump web-view state to a file shortly
         // after launch. Screen recording + accessibility are denied to tooling on
@@ -546,7 +552,7 @@ final class WebViewController: NSViewController {
     }
 
     func openConversation(_ conversationID: String?) {
-        guard !AppLock.shared.isLocked, !OfflineMode.enabled else { return }
+        guard !AppLock.shared.isLocked || HarnessPlant.openWhileLocked.isPlanted, !OfflineMode.enabled else { return }
         guard let conversationID, !conversationID.isEmpty else { return }
         pendingOpenConversationID = conversationID
         pendingOpenAttempts = 0
@@ -554,7 +560,7 @@ final class WebViewController: NSViewController {
     }
 
     private func openPendingConversationIfReady() {
-        guard !AppLock.shared.isLocked, bridgeReady, let conversationID = pendingOpenConversationID,
+        guard !AppLock.shared.isLocked || HarnessPlant.openWhileLocked.isPlanted, bridgeReady, let conversationID = pendingOpenConversationID,
               let idJSON = Self.jsonString(conversationID) else { return }
         pendingOpenConversationID = nil
         let js = """
@@ -571,6 +577,13 @@ final class WebViewController: NSViewController {
         })(\(idJSON));
         """
         webView.evaluateJavaScript(js) { [weak self] result, error in
+            #if DEBUG
+            if error == nil, (result as? Bool) == true {
+                MainActor.assumeIsolated {
+                    VMHarness.record("opened", ["conversation": conversationID, "locked": AppLock.shared.isLocked])
+                }
+            }
+            #endif
             guard error != nil || (result as? Bool) != true else { return }
             Task { @MainActor in
                 guard let self else { return }
@@ -723,13 +736,18 @@ final class WebViewController: NSViewController {
     // Textem normally stays quiet while it's the active app, because the new
     // message is on screen. A locked window hides it, so a locked Textem still
     // notifies (with the redacted, lock-safe banner).
+    #if DEBUG
+    var harnessWebView: WKWebView? { isViewLoaded ? webView : nil }
+    #endif
+
     static func shouldNotify(appActive: Bool, locked: Bool, muted: Bool) -> Bool {
         !muted && (!appActive || locked)
     }
 
     func prepareForAppLock() -> String? {
-        let notice = Self.interruptedReplyNotice(
+        let computed = Self.interruptedReplyNotice(
             active: activeReply != nil, dispatched: replyWasDispatched, queued: !replyQueue.isEmpty)
+        let notice = HarnessPlant.dropInterruptNotice.isPlanted ? nil : computed
         presentConversationCode(nil)
         pendingOpenConversationID = nil
         replyTimeoutTask?.cancel()
@@ -798,7 +816,11 @@ final class WebViewController: NSViewController {
         }
     }
 
-    private func presentConversationCode(_ candidate: ConversationCodePrompt?) {
+    private func presentConversationCode(_ proposed: ConversationCodePrompt?) {
+        let candidate = HarnessPlant.suppressCodePrompt.isPlanted ? nil : proposed
+        #if DEBUG
+        if candidate != nil { VMHarness.record("code-prompt", ["shown": true]) }
+        #endif
         let shown = candidate == dismissedCodePrompt ? nil : candidate
         let isVisible = shown != nil
         if let shown { codeBar?.update(title: shown.title(), reset: codePrompt != shown) }

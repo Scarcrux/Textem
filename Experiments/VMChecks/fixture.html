@@ -1,0 +1,124 @@
+<!doctype html>
+<!--
+  Stand-in for Google Messages for web, used ONLY by the DEBUG VM harness
+  (TEXTEM_VM_FIXTURE). Textem loads it with https://messages.google.com as the
+  base URL, so its real origin checks run; nothing here touches the network.
+
+  It reproduces the structure Textem's bridge reads (see WebBridge.swift,
+  ConversationDOM.swift, ConversationCodePrompt.reader and the WebKit test
+  fixtures): conversation rows with routes, names, snippets and unread markers;
+  an open thread of mws-message-wrapper parts with timestamps; and a composer
+  whose Send only accepts trusted (native) clicks, as Google's does.
+
+  Driver API (via the harness "js" op):
+    fixture.receive(id, sender, text)  a new incoming message
+    fixture.open(id)                   open a conversation like a row click
+    fixture.state()                    JSON: route, sent replies, unread rows
+-->
+<html><head><meta charset="utf-8"><title>Messages (fixture)</title></head>
+<body>
+<nav id="list"></nav>
+<main id="thread"></main>
+<script>
+(function () {
+  var conversations = {
+    A: { name: 'Alex Rivera', unread: false, messages: [
+      { out: false, text: 'See you at 6?', at: '2026-12-02T09:00:00Z' } ] },
+    B: { name: 'Bank Alerts', unread: false, messages: [
+      { out: false, text: 'Your statement is ready.', at: '2026-12-02T08:00:00Z' } ] }
+  };
+  var sent = [];
+
+  function route() {
+    var m = location.pathname.match(/^\/web\/conversations\/([^/]+)\/?$/);
+    return m ? decodeURIComponent(m[1]) : null;
+  }
+
+  function renderList() {
+    var list = document.getElementById('list');
+    list.innerHTML = '';
+    Object.keys(conversations).forEach(function (id) {
+      var c = conversations[id];
+      var item = document.createElement('mws-conversation-list-item');
+      var a = document.createElement('a');
+      a.setAttribute('href', '/web/conversations/' + id);
+      a.setAttribute('data-e2e-conversation', '');
+      a.setAttribute('data-e2e-is-unread', c.unread ? 'true' : 'false');
+      if (route() === id) a.setAttribute('aria-selected', 'true');
+      var name = document.createElement('h3');
+      name.setAttribute('data-e2e-conversation-name', '');
+      name.textContent = c.name;
+      var snippet = document.createElement('mws-conversation-snippet');
+      var last = c.messages[c.messages.length - 1];
+      snippet.textContent = last ? (last.out ? 'You: ' : '') + last.text : '';
+      a.appendChild(name); a.appendChild(snippet);
+      a.addEventListener('click', function (e) { e.preventDefault(); open(id); });
+      item.appendChild(a);
+      list.appendChild(item);
+    });
+  }
+
+  function renderThread() {
+    var thread = document.getElementById('thread');
+    thread.innerHTML = '';
+    var id = route();
+    if (!id || !conversations[id]) return;
+    conversations[id].messages.forEach(function (m) {
+      var w = document.createElement('mws-message-wrapper');
+      w.setAttribute('is-outgoing', m.out ? 'true' : 'false');
+      var t = document.createElement('time'); t.setAttribute('datetime', m.at);
+      var p = document.createElement('mws-text-message-part'); p.textContent = m.text;
+      w.appendChild(t); w.appendChild(p); thread.appendChild(w);
+    });
+    var compose = document.createElement('mws-message-compose');
+    var box = document.createElement('textarea');
+    box.setAttribute('data-e2e-message-input-box', '');
+    var send = document.createElement('button');
+    send.setAttribute('data-e2e-send-button', '');
+    send.textContent = 'Send'; send.disabled = true;
+    box.addEventListener('input', function () { send.disabled = box.value.length === 0; });
+    send.addEventListener('click', function (event) {
+      // Google ignores untrusted script clicks on Send; so does the fixture.
+      if (!event.isTrusted) return;
+      var text = box.value;
+      sent.push({ conversation: id, text: text, at: new Date().toISOString() });
+      conversations[id].messages.push({ out: true, text: text, at: new Date().toISOString() });
+      box.value = ''; send.disabled = true;
+      renderList(); renderThread();
+    });
+    compose.appendChild(box); compose.appendChild(send);
+    thread.appendChild(compose);
+  }
+
+  function open(id) {
+    if (!conversations[id]) return false;
+    history.pushState({}, '', '/web/conversations/' + id);
+    conversations[id].unread = false;
+    renderList(); renderThread();
+    return true;
+  }
+
+  window.fixture = {
+    receive: function (id, sender, text) {
+      if (!conversations[id]) conversations[id] = { name: sender, unread: false, messages: [] };
+      conversations[id].name = sender;
+      conversations[id].messages.push({ out: false, text: text, at: new Date().toISOString() });
+      // A message arriving in the open thread is read; elsewhere it's unread.
+      conversations[id].unread = route() !== id;
+      renderList(); renderThread();
+      return true;
+    },
+    open: open,
+    state: function () {
+      return JSON.stringify({
+        route: route(), sent: sent,
+        unread: Object.keys(conversations).filter(function (k) { return conversations[k].unread; })
+      });
+    }
+  };
+
+  window.addEventListener('popstate', function () { renderList(); renderThread(); });
+  renderList(); renderThread();
+})();
+</script>
+</body></html>

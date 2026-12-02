@@ -49,6 +49,7 @@ final class GlobalHotkey {
         }
 
         func saveCopyCode(in defaults: UserDefaults = .standard) {
+            guard !HarnessPlant.chordNotPersisted.isPlanted else { return }
             defaults.set(try? JSONEncoder().encode(self), forKey: Self.preferenceKey)
         }
     }

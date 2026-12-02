@@ -5,7 +5,17 @@ import SwiftUI
 
 @MainActor
 final class AppLock: ObservableObject {
-    static let shared = AppLock()
+    static let shared: AppLock = {
+        #if DEBUG
+        // VM live checks: no Touch ID, and the password sheet can't be scripted.
+        if VMHarness.isEnabled {
+            return AppLock(touchIDStatus: { .unavailable },
+                           authenticate: { _, _, _ in VMHarness.authenticate() },
+                           touchIDPresent: { false })
+        }
+        #endif
+        return AppLock()
+    }()
     nonisolated private static let log = Logger(subsystem: "com.scarcrux.textem", category: "AppLock")
     private static let enabledKey = "requireAppUnlock"
     private static let focusKey = "lockOnFocusLoss"

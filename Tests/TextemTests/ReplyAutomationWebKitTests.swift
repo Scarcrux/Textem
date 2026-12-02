@@ -22,6 +22,11 @@ final class ReplyAutomationWebKitTests: XCTestCase {
     // .invalid (RFC 2606) origin: nothing here can reach Google or any network.
     private static let origin = "https://textem-fixture.invalid"
 
+    override func setUpWithError() throws {
+        try super.setUpWithError()
+        try OnScreenTestGate.require("ReplyAutomationWebKitTests")
+    }
+
     private static let fixtureHTML = """
     <!doctype html><html><body>
     <nav>
