@@ -124,6 +124,15 @@ final class GlobalHotkey {
         return true
     }
 
+    #if DEBUG
+    // Exercise the registered callback in the VM without synthesizing a system keystroke.
+    func harnessFire() -> Bool {
+        guard isRegistered else { return false }
+        onTrigger()
+        return true
+    }
+    #endif
+
     func unregister() {
         if let hotKeyRef { UnregisterEventHotKey(hotKeyRef) }
         if let handlerRef { RemoveEventHandler(handlerRef) }

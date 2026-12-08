@@ -44,4 +44,6 @@ tar -C "$repo" -czf "$work/payload.tgz" Textem.app Experiments/VMChecks/fixture.
 bounded 300 scp -q -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR "$work/payload.tgz" "admin@$ip:$dest/" </dev/null || fail copy scp
 bounded 120 "${SSH[@]}" "admin@$ip" "cd ~/$dest && tar -xzf payload.tgz && mv Experiments/VMChecks/* . && xattr -dr com.apple.quarantine Textem.app" </dev/null || fail copy extract
 bounded 1500 "${SSH[@]}" "admin@$ip" "cd ~/$dest && ./guest-checks.sh $*" </dev/null | tee "$work/verdicts.txt"
+exit_code=${PIPESTATUS[0]}
 echo "verdicts saved: $work/verdicts.txt"
+exit "$exit_code"

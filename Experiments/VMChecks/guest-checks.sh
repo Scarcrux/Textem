@@ -21,7 +21,11 @@ cmd() {   # cmd '<json without id>' -> waits for and prints the reply JSON file 
 }
 field() { plutil -extract "$2" raw -o - "$1" 2>/dev/null; }    # field <json file> <key>
 js() { cmd "\"op\":\"js\",\"source\":\"$1\""; }   # sources use single quotes only
-event_count() { grep -c "\"event\":\"$1\"" "$H/events.jsonl" 2>/dev/null || echo 0; }
+event_count() {
+  local count
+  count=$(grep -c "\"event\":\"$1\"" "$H/events.jsonl" 2>/dev/null) || true
+  printf '%s\n' "${count:-0}"
+}
 wait_event() {  # wait_event <event> [seconds] -> 0 when one is logged
   for _ in $(seq 1 $(( ${2:-10} * 4 ))); do [ "$(event_count "$1")" -gt 0 ] && return 0; sleep 0.25; done; return 1
 }
@@ -135,7 +139,84 @@ check_chord() {
   else verdict chord "$1" fail "before=${before:-none} recorded=${saved:-none} recorderWasKey=${wasKey:-none} after-relaunch saved=${after:-none} registered=${reg:-none}"; fi
 }
 
+# 6. Exercise the callback installed for the registered global chord. Tart
+# does not deliver a Carbon hotkey callback from its VNC keyboard, so this
+# checks app behavior after registration, with a stub authentication response.
+shortcut_state_is() {
+  local key="$1" expected="$2" state
+  for _ in $(seq 1 32); do
+    state=$(cmd '"op":"state"') || return 1
+    [ "$(field "$state" "$key")" = "$expected" ] && return 0
+  done
+  return 1
+}
+
+check_shortcut_behavior() {
+  local plant="$1" state expected response
+  GLOBAL_COPY_CODE=1 launch "$plant" 1 || return 70
+  [[ "$(last_event started)" == *"\"plant\":\"$plant\""* ]] || return 70
+  state=$(cmd '"op":"state"') || return 70
+  expected=$(field "$state" savedShortcut)
+  [ -n "$expected" ] && [ "$(field "$state" registeredShortcut)" = "$expected" ] || return 70
+  response=$(cmd '"op":"unlock"') || return 70
+  [ "$(field "$response" ok)" = true ] || return 70
+
+  open -a TextEdit || return 70
+  shortcut_state_is frontmostApp com.apple.TextEdit || return 70
+  response=$(js "fixture.receive('B','Bank Alerts','Your verification code is 482913') ? 'arrived' : 'failed'") || return 70
+  [ "$(field "$response" result)" = arrived ] && wait_event notification 10 || return 70
+  printf '%s' "textem-vm-shortcut-seed" | pbcopy || return 70
+  response=$(cmd '"op":"fire-code-shortcut"') || return 70
+  [ "$(field "$response" ok)" = true ] || return 70
+  shortcut_state_is pasteboard 482913 || return 70
+  [[ "$(last_event shortcut)" == *'"locked":false'* ]] || return 70
+  shortcut_state_is frontmostApp com.apple.TextEdit || return 70
+  echo "Unlocked callback copied the fixture code with TextEdit frontmost (plant=$plant)"
+
+  response=$(cmd '"op":"lock"') || return 70
+  [ "$(field "$response" ok)" = true ] && shortcut_state_is locked true || return 70
+  response=$(cmd '"op":"deny-next-unlock"') || return 70
+  [ "$(field "$response" ok)" = true ] || return 70
+  printf '%s' "textem-vm-shortcut-seed" | pbcopy || return 70
+  shortcut_state_is frontmostApp com.apple.TextEdit || return 70
+  response=$(cmd '"op":"fire-code-shortcut"') || return 70
+  [ "$(field "$response" ok)" = true ] || return 70
+  local auth=""
+  for _ in $(seq 1 32); do
+    auth=$(last_event auth)
+    [[ "$auth" == *'"result":"deny"'* ]] && break
+    sleep .25
+  done
+  [[ "$auth" == *'"result":"deny"'* && "$(last_event shortcut)" == *'"locked":true'* ]] || return 70
+  sleep 1
+  state=$(cmd '"op":"state"') || return 70
+  [ "$(field "$state" locked)" = true ] && [ "$(field "$state" pasteboard)" = textem-vm-shortcut-seed ] || return 70
+  local front key
+  front=$(field "$state" frontmostApp)
+  key=$(field "$state" mainWindowKey)
+  if [[ "$front" == com.apple.TextEdit && "$key" == false ]]; then
+    verdict shortcut-behavior "$plant" pass "requested authentication; TextEdit stayed frontmost; clipboard unchanged"
+    return 0
+  fi
+  if [[ "$front" == com.scarcrux.textem || "$key" == true ]]; then
+    verdict shortcut-behavior "$plant" fail "requested authentication but raised Textem; clipboard unchanged"
+    return 1
+  fi
+  return 70
+}
+
 case "${1:-all}" in
+  shortcut_behavior_pair)
+    # Check the guest before the driver resets its fixture preferences.
+    [ "$(sysctl -n kern.hv_vmm_present 2>/dev/null)" = 1 ] || exit 70
+    trap 'pkill -x Textem 2>/dev/null || true' EXIT
+    red=0
+    check_shortcut_behavior shortcut-raises-window || red=$?
+    [ "$red" -eq 1 ] || { echo "Invalid shortcut red control (exit $red)"; exit 70; }
+    echo "red_exit=$red"
+    check_shortcut_behavior none || exit $?
+    echo "green_exit=0"
+    exit 0 ;;
   all) for c in locked_banner:keep-code-category open_after_unlock:open-while-locked \
                 interrupted_reply:drop-interrupt-notice code_prompt:suppress-code-prompt \
                 chord:chord-not-persisted; do

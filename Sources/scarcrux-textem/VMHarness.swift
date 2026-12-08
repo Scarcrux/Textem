@@ -148,6 +148,8 @@ enum VMHarness {
             }
         case "record-chord":
             recordChord(id: id, command: command)
+        case "fire-code-shortcut":
+            reply(id, ["ok": delegate?.harnessFireCodeShortcut() ?? false])
         case "copy-code":
             // Press the in-conversation prompt's Copy Code button.
             reply(id, ["ok": delegate?.harnessPressCopyCode() ?? false])

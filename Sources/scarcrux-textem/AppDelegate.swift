@@ -211,6 +211,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     var harnessWebView: WKWebView? { windowController?.webViewController.harnessWebView }
     var harnessMainWindow: NSWindow? { windowController?.window }
     func harnessPressCopyCode() -> Bool { windowController?.webViewController.harnessPressCopyCode() ?? false }
+    func harnessFireCodeShortcut() -> Bool { globalCodeHotkey?.harnessFire() ?? false }
     var harnessRegisteredCodeShortcut: String? {
         globalCodeHotkey?.isRegistered == true ? globalCodeHotkey?.shortcut.label : nil
     }
