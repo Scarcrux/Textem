@@ -9,10 +9,12 @@ set -uo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 APP="$here/Textem.app"; FIXTURE="$here/fixture.html"
 H="$HOME/textem-vm-harness"; BUNDLE=com.scarcrux.textem
-n=0
 
 cmd() {   # cmd '<json without id>' -> waits for and prints the reply JSON file path
-  n=$((n+1)); local id="c$n"
+  # The counter lives in a file: cmd usually runs inside $(...), a subshell,
+  # so a shell variable would never advance and every call would reuse c1
+  # (and read c1's stale reply).
+  n=$(( $(cat "$H/.n" 2>/dev/null || echo 0) + 1 )); echo "$n" > "$H/.n"; local id="c$n"
   printf '{"id":"%s",%s}' "$id" "$1" > "$H/in/.$id.tmp" && mv "$H/in/.$id.tmp" "$H/in/$id.json"
   for _ in $(seq 1 80); do [ -f "$H/out/$id.json" ] && { echo "$H/out/$id.json"; return 0; }; sleep 0.25; done
   echo "TIMEOUT $id" >&2; return 1
@@ -33,9 +35,17 @@ launch() {  # launch <plant|none> <locked:0|1>
   defaults write "$BUNDLE" requireAppUnlock -bool "$([ "$2" = 1 ] && echo true || echo false)"
   local plant_env=(); [ "$1" != none ] && plant_env=(--env "TEXTEM_PLANT=$1")
   open -n "$APP" --env TEXTEM_VM_HARNESS=1 --env "TEXTEM_VM_HARNESS_DIR=$H" \
-    --env "TEXTEM_VM_FIXTURE=$FIXTURE" "${plant_env[@]}"
+    --env "TEXTEM_VM_FIXTURE=$FIXTURE" ${plant_env[@]+"${plant_env[@]}"}
   wait_event started 20 || { echo "launch failed"; return 1; }
-  sleep 3   # let the fixture load and the bridge report
+  # Wait until the fixture document is in place: the first script can land on
+  # the initial about:blank before loadHTMLString replaces it, and is lost.
+  local ready=""
+  for _ in $(seq 1 40); do
+    ready=$(field "$(js "typeof fixture")" result)
+    [ "$ready" = object ] && break; sleep 0.25
+  done
+  [ "$ready" = object ] || { echo "fixture never loaded"; return 1; }
+  sleep 2   # let the bridge report its first snapshot
 }
 verdict() { echo "CHECK $1 plant=$2 RESULT=$3 $4"; }
 
@@ -50,17 +60,28 @@ check_locked_banner() {
   else verdict locked-banner "$1" fail "event: ${e:-none}"; fi
 }
 
-# 2. Notification click while locked: unlock happens BEFORE the thread opens.
+# 2. Notification click while locked (roadmap 32.4): unlock happens BEFORE the
+#    thread opens, and the thread that opens is the one the notification came
+#    from. The page starts on A, so a route of B can only come from the click.
 check_open_after_unlock() {
   launch "$1" 1 || { verdict open-after-unlock "$1" fail "launch"; return; }
+  js "fixture.open('A')" >/dev/null
+  js "fixture.receive('B','Bank Alerts','Your statement is ready')" >/dev/null
+  local before; before=$(field "$(js "fixture.state()")" result)
   cmd '"op":"open-from-notification","conversation":"B"' >/dev/null
-  wait_event opened 10
-  local auth opened; auth=$(grep -n '"event":"auth"' "$H/events.jsonl" | head -1 | cut -d: -f1)
+  wait_event opened 10; sleep 1
+  local auth opened o after route
+  auth=$(grep -n '"event":"auth"' "$H/events.jsonl" | head -1 | cut -d: -f1)
   opened=$(grep -n '"event":"opened"' "$H/events.jsonl" | head -1 | cut -d: -f1)
-  local o; o=$(last_event opened)
-  if [ -n "$auth" ] && [ -n "$opened" ] && [ "$auth" -lt "$opened" ] && [[ "$o" == *'"locked":false'* ]]; then
-    verdict open-after-unlock "$1" pass "auth before open, opened unlocked"
-  else verdict open-after-unlock "$1" fail "auth=${auth:-none} opened=${opened:-none} $o"; fi
+  o=$(last_event opened)
+  after=$(field "$(js "fixture.state()")" result)
+  route=$(printf '%s' "$after" | plutil -extract route raw -o - - 2>/dev/null)
+  if [[ "$before" != *'"route":"A"'* ]]; then
+    verdict open-after-unlock "$1" fail "precondition: page not on A before the click: ${before:-none}"
+  elif [ -n "$auth" ] && [ -n "$opened" ] && [ "$auth" -lt "$opened" ] \
+     && [[ "$o" == *'"conversation":"B"'* && "$o" == *'"locked":false'* ]] && [ "$route" = B ]; then
+    verdict open-after-unlock "$1" pass "auth before open, opened B unlocked, page route A->B"
+  else verdict open-after-unlock "$1" fail "auth=${auth:-none} opened=${opened:-none} route=${route:-none} $o"; fi
 }
 
 # 3. Reply interrupted by a lock: after unlock, Textem says what happened.

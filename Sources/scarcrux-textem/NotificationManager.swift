@@ -27,13 +27,15 @@ final class NotificationManager: NSObject {
     private var codes: [String: (code: String, expires: Date)] = [:]
     var clock: () -> Date = Date.init
     var pasteboard: NSPasteboard = .general
+    // Injectable so tests can drive the notification-click path with their
+    // own lock and without bringing the test runner to the front.
+    var appLock: AppLock = .shared
+    var activateApp: () -> Void = { NSApp.activate(ignoringOtherApps: true) }
 
     func configure(onOpen: @escaping (UUID?, String?) -> Void,
                    onReply: @escaping (String, UUID?, String?) -> Void,
                    onUnlockRequired: @escaping () async -> Bool = { false }) {
-        self.onOpen = onOpen
-        self.onReply = onReply
-        self.onUnlockRequired = onUnlockRequired
+        setHandlers(onOpen: onOpen, onReply: onReply, onUnlockRequired: onUnlockRequired)
         let center = UNUserNotificationCenter.current()
         center.delegate = self
 
@@ -182,6 +184,16 @@ final class NotificationManager: NSObject {
         center.removeAllDeliveredNotifications()
     }
 
+    /// The action handlers alone, without registering with the notification
+    /// center (which needs a real app bundle).
+    func setHandlers(onOpen: @escaping (UUID?, String?) -> Void,
+                     onReply: @escaping (String, UUID?, String?) -> Void,
+                     onUnlockRequired: @escaping () async -> Bool) {
+        self.onOpen = onOpen
+        self.onReply = onReply
+        self.onUnlockRequired = onUnlockRequired
+    }
+
     // The notification's Reply action and click. The VM harness calls these
     // directly, so it exercises the same unlock gate as a real notification.
     func performReply(_ text: String, accountID: UUID?, conversationID: String?) async {
@@ -191,13 +203,13 @@ final class NotificationManager: NSObject {
 
     func performOpen(accountID: UUID?, conversationID: String?) async {
         guard await unlockForNotificationAction() else { return }
-        NSApp.activate(ignoringOtherApps: true)
+        activateApp()
         onOpen?(accountID, conversationID)
     }
 
     private func unlockForNotificationAction() async -> Bool {
         if HarnessPlant.openWhileLocked.isPlanted { return true }
-        return await AppLock.shared.authorizeAction {
+        return await appLock.authorizeAction {
             await onUnlockRequired?() == true
         }
     }

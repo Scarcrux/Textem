@@ -68,6 +68,22 @@ final class VMHarnessTests: XCTestCase {
         XCTAssertTrue(VMHarness.authenticate(), "deny applies to one request only")
     }
 
+    // Red control for roadmap 32.4: with the open-while-locked plant, the
+    // same click opens the thread while still locked and never asks to
+    // unlock, so the clean test's expectation must not hold.
+    func testOpenWhileLockedPlantOpensBeforeUnlock() async throws {
+        let suite = "textem-vm-harness-tests-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(true, forKey: "requireAppUnlock")
+        let lock = AppLock(defaults: defaults, authenticate: { _, _, _ in true })
+        let account = UUID()
+        plant(.openWhileLocked)
+        let events = await AppLockTests.clickNotificationWhileLocked(lock: lock, account: account)
+        XCTAssertEqual(events, ["open:\(account.uuidString):B:locked=true"])
+        XCTAssertNotEqual(events, ["auth", "open:\(account.uuidString):B:locked=false"])
+    }
+
     func testEveryPlantHasAUniqueName() {
         XCTAssertEqual(Set(HarnessPlant.allCases.map(\.rawValue)).count, HarnessPlant.allCases.count)
     }

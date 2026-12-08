@@ -20,7 +20,7 @@ running=$(tart list | awk '$NF=="running"' | wc -l | tr -d ' ')
 [ "$running" -lt 2 ] || fail preflight "$running VMs already running (limit 2 on this Mac)"
 tart list | awk -v vm="$VM" '$2==vm && $NF=="running"' | grep -q . && fail preflight "$VM is already running"
 [ -d "$repo/Textem.app" ] || fail preflight "no Textem.app; run 'make bundle CONFIG=debug' through a build slot first"
-strings "$repo/Textem.app/Contents/MacOS/Textem" | grep -q TEXTEM_VM_HARNESS || fail preflight "Textem.app is not a DEBUG build"
+strings "$repo/Textem.app/Contents/MacOS/Textem" | grep TEXTEM_VM_HARNESS >/dev/null || fail preflight "Textem.app is not a DEBUG build"
 
 tart run --no-graphics "$VM" > "$work/tart.log" 2>&1 & vmpid=$!
 stop_vm() { bounded 90 tart stop "$VM" >/dev/null 2>&1 || kill "$vmpid" 2>/dev/null; }

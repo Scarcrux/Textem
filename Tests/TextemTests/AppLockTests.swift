@@ -175,6 +175,49 @@ final class AppLockTests: XCTestCase {
         XCTAssertTrue(unlocked)
     }
 
+    /// Clicks a notification for conversation "B" of `account` while `lock`
+    /// is engaged, through the real NotificationManager path, and returns
+    /// what happened in order: "auth" when unlock was asked for, then
+    /// "open:<account>:<conversation>:locked=<bool>" if the thread opened.
+    static func clickNotificationWhileLocked(lock: AppLock, account: UUID,
+                                             allowUnlock: Bool = true) async -> [String] {
+        let manager = NotificationManager()
+        manager.appLock = lock
+        manager.activateApp = {}   // never bring the test runner forward
+        var events: [String] = []
+        manager.setHandlers(
+            onOpen: { accountID, conversationID in
+                events.append("open:\(accountID?.uuidString ?? "nil"):\(conversationID ?? "nil"):locked=\(lock.isLocked)")
+            },
+            onReply: { _, _, _ in },
+            onUnlockRequired: {
+                events.append("auth")
+                return allowUnlock ? await lock.unlock() : false
+            })
+        await manager.performOpen(accountID: account, conversationID: "B")
+        return events
+    }
+
+    // Roadmap 32.4: a notification clicked while Textem is locked asks for
+    // unlock FIRST, then opens the thread the notification came from.
+    func testNotificationClickWhileLockedOpensOriginalThreadOnlyAfterUnlock() async throws {
+        let (defaults, suite) = try isolatedDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(true, forKey: "requireAppUnlock")
+        let account = UUID()
+
+        let declined = AppLock(defaults: defaults, authenticate: { _, _, _ in true })
+        XCTAssertTrue(declined.isLocked)
+        let declinedEvents = await Self.clickNotificationWhileLocked(lock: declined, account: account, allowUnlock: false)
+        XCTAssertEqual(declinedEvents, ["auth"], "a declined unlock must not open anything")
+        XCTAssertTrue(declined.isLocked)
+
+        let lock = AppLock(defaults: defaults, authenticate: { _, _, _ in true })
+        XCTAssertTrue(lock.isLocked)
+        let events = await Self.clickNotificationWhileLocked(lock: lock, account: account)
+        XCTAssertEqual(events, ["auth", "open:\(account.uuidString):B:locked=false"])
+    }
+
     func testLockDistinguishesAnUnsentReplyFromAnUnconfirmedSend() {
         XCTAssertNil(WebViewController.interruptedReplyNotice(active: false, dispatched: true, queued: false))
         XCTAssertEqual(WebViewController.interruptedReplyNotice(active: true, dispatched: false, queued: false),
