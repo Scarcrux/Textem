@@ -27,12 +27,17 @@ wait_event() {  # wait_event <event> [seconds] -> 0 when one is logged
 }
 last_event() { grep "\"event\":\"$1\"" "$H/events.jsonl" | tail -1; }
 
-launch() {  # launch <plant|none> <locked:0|1>
+launch() {  # launch <plant|none> <locked:0|1>  (fresh preferences)
   pkill -x Textem 2>/dev/null; sleep 1
-  rm -rf "$H"; mkdir -p "$H/in" "$H/out"
   defaults delete "$BUNDLE" >/dev/null 2>&1
   defaults write "$BUNDLE" hasSeenOnboarding -bool true
   defaults write "$BUNDLE" requireAppUnlock -bool "$([ "$2" = 1 ] && echo true || echo false)"
+  [ "${GLOBAL_COPY_CODE:-0}" = 1 ] && defaults write "$BUNDLE" globalCopyCode -bool true
+  relaunch "$1"
+}
+relaunch() {  # relaunch <plant|none>  (keeps preferences, as a real quit and reopen)
+  pkill -x Textem 2>/dev/null; sleep 1
+  rm -rf "$H"; mkdir -p "$H/in" "$H/out"
   local plant_env=(); [ "$1" != none ] && plant_env=(--env "TEXTEM_PLANT=$1")
   open -n "$APP" --env TEXTEM_VM_HARNESS=1 --env "TEXTEM_VM_HARNESS_DIR=$H" \
     --env "TEXTEM_VM_FIXTURE=$FIXTURE" ${plant_env[@]+"${plant_env[@]}"}
@@ -115,9 +120,25 @@ check_code_prompt() {
   else verdict code-prompt "$1" fail "prompts=$(event_count code-prompt) pressed=$pressed paste=${paste:-empty}"; fi
 }
 
+# 5. Record a new global chord in Settings; it's saved, and after a relaunch
+#    it's the one registered (the default chord is not).
+check_chord() {
+  GLOBAL_COPY_CODE=1 launch "$1" 0 || { verdict chord "$1" fail "launch"; return; }
+  local before r saved wasKey state after reg
+  before=$(field "$(cmd '"op":"state"')" registeredShortcut)
+  r=$(cmd '"op":"record-chord","keyCode":40,"characters":"k","modifiers":["control","option"]')
+  saved=$(field "$r" saved); wasKey=$(field "$r" recorderWasKey)   # read before relaunch clears $H
+  relaunch "$1" || { verdict chord "$1" fail "relaunch"; return; }
+  state=$(cmd '"op":"state"'); after=$(field "$state" savedShortcut); reg=$(field "$state" registeredShortcut)
+  if [ -n "$saved" ] && [ "$saved" != "$before" ] && [ "$after" = "$saved" ] && [ "$reg" = "$saved" ]; then
+    verdict chord "$1" pass "before=$before recorded=$saved after-relaunch saved=$after registered=$reg"
+  else verdict chord "$1" fail "before=${before:-none} recorded=${saved:-none} recorderWasKey=${wasKey:-none} after-relaunch saved=${after:-none} registered=${reg:-none}"; fi
+}
+
 case "${1:-all}" in
   all) for c in locked_banner:keep-code-category open_after_unlock:open-while-locked \
-                interrupted_reply:drop-interrupt-notice code_prompt:suppress-code-prompt; do
+                interrupted_reply:drop-interrupt-notice code_prompt:suppress-code-prompt \
+                chord:chord-not-persisted; do
          "check_${c%%:*}" none; "check_${c%%:*}" "${c##*:}"; done ;;
   *) "check_$1" "${2:-none}" ;;
 esac

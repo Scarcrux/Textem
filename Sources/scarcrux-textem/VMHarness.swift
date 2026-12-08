@@ -1,5 +1,6 @@
 #if DEBUG
 import AppKit
+import SwiftUI
 import WebKit
 
 // DEBUG-only harness for running App Lock and Copy Code live checks inside a
@@ -19,7 +20,8 @@ import WebKit
 //
 // Command channel: the in-guest driver writes one JSON object per file into
 // <dir>/in/ (e.g. {"id":"1","op":"lock"}); the harness runs it and writes
-// <dir>/out/<id>.json. Ops: lock, unlock, deny-next-unlock, state, js.
+// <dir>/out/<id>.json. Ops: lock, unlock, deny-next-unlock, state, js,
+// reply, open-from-notification, copy-code, record-chord.
 enum VMHarness {
     typealias Plant = HarnessPlant
 
@@ -144,6 +146,8 @@ enum VMHarness {
                                                              conversationID: conversation)
                 reply(id, ["ok": true])
             }
+        case "record-chord":
+            recordChord(id: id, command: command)
         case "copy-code":
             // Press the in-conversation prompt's Copy Code button.
             reply(id, ["ok": delegate?.harnessPressCopyCode() ?? false])
@@ -163,6 +167,59 @@ enum VMHarness {
         }
     }
 
+    // MARK: Shortcut recording
+
+    @MainActor private static var recorderWindow: NSWindow?
+
+    /// Settings' Change Shortcut sheet, driven like a person would: the real
+    /// CodeShortcutPicker with the same save path Settings uses, a key-down for
+    /// the chord, then Return for its default Save button. The events go
+    /// through the app's event queue, so the picker's own key monitor and its
+    /// capture rules decide what's recorded.
+    @MainActor private static func recordChord(id: String, command: [String: Any]) {
+        guard let keyCode = command["keyCode"] as? Int, let characters = command["characters"] as? String,
+              let names = command["modifiers"] as? [String] else {
+            reply(id, ["ok": false, "error": "record-chord needs keyCode, characters and modifiers"]); return
+        }
+        let known: [String: NSEvent.ModifierFlags] = [
+            "command": .command, "control": .control, "option": .option, "shift": .shift]
+        let flags = names.reduce(into: NSEvent.ModifierFlags()) { $0.formUnion(known[$1] ?? []) }
+        var saved: GlobalHotkey.Shortcut?
+        let picker = CodeShortcutPicker { candidate in
+            guard delegate?.changeGlobalCodeShortcut(to: candidate) == true else { return false }
+            saved = candidate
+            return true
+        }
+        let window = NSWindow(contentViewController: NSHostingController(rootView: picker))
+        window.title = "Change Shortcut (harness)"
+        recorderWindow = window
+        NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
+        Task { @MainActor in
+            // Let onAppear install the key monitor and the window probe.
+            try? await Task.sleep(nanoseconds: 700_000_000)
+            let wasKey = window.isKeyWindow
+            postKey(keyCode: UInt16(keyCode), characters: characters, flags: flags, to: window)
+            try? await Task.sleep(nanoseconds: 400_000_000)
+            postKey(keyCode: 36, characters: "\r", flags: [], to: window)   // Return: Save
+            try? await Task.sleep(nanoseconds: 700_000_000)
+            window.close()
+            recorderWindow = nil
+            record("chord-recorded", ["saved": saved?.label ?? "none"])
+            reply(id, ["ok": saved != nil, "saved": saved?.label ?? NSNull(), "recorderWasKey": wasKey])
+        }
+    }
+
+    @MainActor private static func postKey(keyCode: UInt16, characters: String,
+                                           flags: NSEvent.ModifierFlags, to window: NSWindow) {
+        guard let event = NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: flags,
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+            context: nil, characters: characters, charactersIgnoringModifiers: characters,
+            isARepeat: false, keyCode: keyCode) else { return }
+        NSApp.postEvent(event, atStart: false)
+    }
+
     @MainActor static func state() -> [String: Any] {
         let window = delegate?.harnessMainWindow
         return [
@@ -177,6 +234,7 @@ enum VMHarness {
             "frontmostApp": NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "",
             "pasteboard": NSPasteboard.general.string(forType: .string) ?? "",
             "savedShortcut": GlobalHotkey.Shortcut.savedCopyCode().label,
+            "registeredShortcut": delegate?.harnessRegisteredCodeShortcut ?? "",
         ]
     }
 
