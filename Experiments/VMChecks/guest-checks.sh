@@ -86,7 +86,11 @@ check_open_after_unlock() {
 
 # 3. Reply interrupted by a lock: after unlock, Textem says what happened.
 check_interrupted_reply() {
-  launch "$1" 0 || { verdict interrupted-reply "$1" fail "launch"; return; }
+  # App Lock must be ON: AppLock.lock() is a no-op when it's off, so a launch
+  # with it off never locks and no notice can appear. Launch locked, unlock,
+  # then start the reply and lock mid-send.
+  launch "$1" 1 || { verdict interrupted-reply "$1" fail "launch"; return; }
+  [ "$(field "$(cmd '"op":"unlock"')" ok)" = true ] || { verdict interrupted-reply "$1" fail "initial unlock"; return; }
   cmd '"op":"reply","conversation":"A","text":"On my way"' >/dev/null &
   wait_event reply-started 10 || { verdict interrupted-reply "$1" fail "reply never started"; return; }
   cmd '"op":"lock"' >/dev/null; sleep 1
