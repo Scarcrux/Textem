@@ -132,6 +132,12 @@ final class WebViewController: NSViewController {
             injectionTime: .atDocumentEnd,
             forMainFrameOnly: true
         ))
+        #if DEBUG
+        if ProcessInfo.processInfo.environment["TEXTEM_DOWNLOAD_TRACE"] == "1" {
+            controller.addUserScript(WKUserScript(source: DownloadPageTrace.script,
+                                                  injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        }
+        #endif
         if DemoMode.isEnabled {
             controller.addUserScript(WKUserScript(source: DemoMode.userScript,
                                                   injectionTime: .atDocumentEnd, forMainFrameOnly: true))
@@ -1346,6 +1352,12 @@ extension WebViewController: WKScriptMessageHandler {
         guard message.name == WebBridge.handlerName,
               let body = message.body as? [String: Any] else { return }
         switch body["type"] as? String {
+        #if DEBUG
+        case "downloadTrace":
+            if ProcessInfo.processInfo.environment["TEXTEM_DOWNLOAD_TRACE"] == "1" {
+                DownloadPageTrace.record(body)
+            }
+        #endif
         case "snapshot":
             let count = (body["count"] as? Int) ?? (body["count"] as? NSNumber)?.intValue ?? 0
             let rows = (body["rows"] as? [[String: Any]] ?? []).compactMap { row -> ConversationSnapshot? in
