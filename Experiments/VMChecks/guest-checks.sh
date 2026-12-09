@@ -237,14 +237,22 @@ check_customization() {
     fi
     sleep .25
   done
-  verdict customization "$plant" fail "download absent, incorrect or missing quarantine"
+  local exists=no matches=no quarantined=no
+  [ -f "$folder/fixture.txt" ] && exists=yes
+  [ "$(cat "$folder/fixture.txt" 2>/dev/null)" = fixture-download ] && matches=yes
+  xattr -p com.apple.quarantine "$folder/fixture.txt" >/dev/null 2>&1 && quarantined=yes
+  verdict customization "$plant" fail "file=$exists expected_bytes=$matches quarantine=$quarantined"
+  /usr/bin/log show --last 2m --style compact \
+    --predicate 'subsystem == "com.scarcrux.textem" AND category == "downloads"' | tail -14
   return 70
 }
 
 case "${1:-all}" in
-  customization_pair)
+  customization_pair|customization_desktop_pair)
     [ "$(sysctl -n kern.hv_vmm_present 2>/dev/null)" = 1 ] || exit 70
-    folder=$(mktemp -d "$HOME/textem-customization.XXXXXX") || exit 70
+    parent="$HOME"
+    [ "$1" = customization_desktop_pair ] && parent="$HOME/Desktop"
+    folder=$(mktemp -d "$parent/textem-customization.XXXXXX") || exit 70
     trap 'pkill -x Textem 2>/dev/null || true; rm -f "$folder/fixture.txt"; rmdir "$folder"' EXIT
     red=0
     check_customization suppress-auto-copy "$folder" || red=$?

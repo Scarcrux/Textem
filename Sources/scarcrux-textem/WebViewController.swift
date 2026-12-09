@@ -1215,9 +1215,11 @@ extension WebViewController: WKNavigationDelegate {
         // navigated to; only the Messages page itself may start one.
         if navigationAction.shouldPerformDownload {
             let origin = navigationAction.sourceFrame.securityOrigin
-            decisionHandler(DownloadController.allowsDownload(
+            let allowed = DownloadController.allowsDownload(
                 url: url, sourceScheme: origin.protocol, sourceHost: origin.host,
-                locked: AppLock.shared.isLocked) ? .download : .cancel)
+                locked: AppLock.shared.isLocked)
+            DownloadController.log.notice("Download navigation allowed=\(allowed, privacy: .public)")
+            decisionHandler(allowed ? .download : .cancel)
             return
         }
 
@@ -1250,9 +1252,11 @@ extension WebViewController: WKNavigationDelegate {
               let scheme = webView.url?.scheme, let host = webView.url?.host,
               DownloadController.allowsDownload(url: responseURL, sourceScheme: scheme, sourceHost: host,
                                                 locked: AppLock.shared.isLocked) else {
+            DownloadController.log.notice("Download response refused by origin or mode policy")
             decisionHandler(.cancel)
             return
         }
+        DownloadController.log.notice("Download response allowed")
         decisionHandler(.download)
     }
 
@@ -1409,6 +1413,7 @@ extension WebViewController: WKUIDelegate {
                  createWebViewWith configuration: WKWebViewConfiguration,
                  for navigationAction: WKNavigationAction,
                  windowFeatures: WKWindowFeatures) -> WKWebView? {
+        DownloadController.log.notice("New window requested; download flag=\(navigationAction.shouldPerformDownload, privacy: .public)")
         guard !AppLock.shared.isLocked, !OfflineMode.enabled else { return nil }
         guard let url = navigationAction.request.url,
               WebNavigationPolicy.isAllowedTopLevelURL(url) else {
