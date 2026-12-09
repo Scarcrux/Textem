@@ -1274,6 +1274,23 @@ extension WebViewController: WKNavigationDelegate {
         DownloadController.shared.adopt(download)
     }
 
+    // WebKit sends its own macOS context-menu downloads here, without
+    // converting a navigation action or response into a download.
+    @objc(_webView:contextMenuDidCreateDownload:)
+    func contextMenuDidCreateDownload(_ webView: WKWebView, download: WKDownload) {
+        guard webView === self.webView, !OfflineMode.enabled,
+              let url = download.originalRequest?.url,
+              DownloadController.allowsDownload(url: url, sourceScheme: webView.url?.scheme,
+                                                sourceHost: webView.url?.host, locked: AppLock.shared.isLocked)
+        else {
+            DownloadController.log.notice("Context-menu download refused by origin or mode policy")
+            download.cancel { _ in }
+            return
+        }
+        DownloadController.log.notice("Context-menu download allowed")
+        DownloadController.shared.adopt(download)
+    }
+
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
         bridgeReady = false
         presentConversationCode(nil)

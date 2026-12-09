@@ -123,6 +123,11 @@ final class CustomizationTests: XCTestCase {
 
     // MARK: Downloads
 
+    func testControllerHandlesWebKitContextMenuDownloads() {
+        let controller = WebViewController(accountID: UUID(), dataStore: .nonPersistent())
+        XCTAssertTrue(controller.responds(to: NSSelectorFromString("_webView:contextMenuDidCreateDownload:")))
+    }
+
     func testDownloadNamesAreSafeAndNeverOverwrite() throws {
         XCTAssertEqual(DownloadLocation.sanitizedName("../../etc/passwd"), "-..-etc-passwd")
         XCTAssertEqual(DownloadLocation.sanitizedName(".hidden"), "hidden")
