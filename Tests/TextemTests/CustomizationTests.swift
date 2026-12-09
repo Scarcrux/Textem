@@ -1,0 +1,199 @@
+import AppKit
+import UserNotifications
+import WebKit
+import XCTest
+@testable import scarcrux_textem
+
+// Settings added for 1.0b8: notification sound, Dock bounce, App Lock timeout,
+// download location and opt-in code auto-copy.
+@MainActor
+final class CustomizationTests: XCTestCase {
+    private func temporaryDirectory() throws -> URL {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: url) }
+        return url
+    }
+
+    // MARK: Notification sound
+
+    func testSoundChoices() throws {
+        XCTAssertNil(NotificationSoundChoice.sound(for: "none", available: ["Glass"]))
+        XCTAssertEqual(NotificationSoundChoice.sound(for: "default", available: ["Glass"]), .default)
+        XCTAssertEqual(NotificationSoundChoice.sound(for: "Glass", available: ["Glass"]),
+                       UNNotificationSound(named: UNNotificationSoundName("Glass")))
+        XCTAssertEqual(NotificationSoundChoice.sound(for: "Removed", available: ["Glass"]), .default,
+                       "a sound missing on this Mac falls back to the default, not silence")
+    }
+
+    func testSystemSoundsListsSoundFilesOnly() throws {
+        let dir = try temporaryDirectory()
+        for name in ["Ping.aiff", "Glass.aiff", "notes.txt", ".DS_Store"] {
+            FileManager.default.createFile(atPath: dir.appendingPathComponent(name).path, contents: Data())
+        }
+        XCTAssertEqual(NotificationSoundChoice.systemSounds(in: dir), ["Glass", "Ping"])
+    }
+
+    // MARK: Dock bounce
+
+    func testDockBounceRequests() {
+        XCTAssertNil(DockBounce.off.request(newMessages: 1, appActive: false, menuBarOnly: false))
+        XCTAssertEqual(DockBounce.once.request(newMessages: 1, appActive: false, menuBarOnly: false), .informationalRequest)
+        XCTAssertEqual(DockBounce.untilOpened.request(newMessages: 2, appActive: false, menuBarOnly: false), .criticalRequest)
+        XCTAssertNil(DockBounce.untilOpened.request(newMessages: 0, appActive: false, menuBarOnly: false))
+        XCTAssertNil(DockBounce.untilOpened.request(newMessages: 1, appActive: true, menuBarOnly: false))
+        XCTAssertNil(DockBounce.untilOpened.request(newMessages: 1, appActive: false, menuBarOnly: true))
+    }
+
+    // MARK: App Lock timeout
+
+    func testLockTimeoutDefaultsPersistsAndRejectsUnknownValues() {
+        let suite = "textem-tests-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        XCTAssertEqual(AppLock(defaults: defaults).awayMinutes, 5)
+        let lock = AppLock(defaults: defaults)
+        lock.awayMinutes = 15
+        XCTAssertEqual(AppLock(defaults: defaults).awayMinutes, 15)
+        defaults.set(7, forKey: "lockAwayMinutes")
+        XCTAssertEqual(AppLock(defaults: defaults).awayMinutes, 5)
+    }
+
+    // MARK: Auto-copy
+
+    private func scratchPasteboard() -> NSPasteboard {
+        let board = NSPasteboard(name: NSPasteboard.Name("textem-test-\(UUID().uuidString)"))
+        addTeardownBlock { board.releaseGlobally() }
+        return board
+    }
+
+    func testAutoCopyIsOffByDefaultAndNeverWhileLocked() {
+        let board = scratchPasteboard()
+        let copier = CodeAutoCopy(pasteboard: board, lifetime: .seconds(60))
+        XCTAssertFalse(copier.received("482913", enabled: false, locked: false))
+        XCTAssertFalse(copier.received("482913", enabled: true, locked: true))
+        XCTAssertNil(board.string(forType: .string))
+    }
+
+    func testAutoCopyCopiesConcealedAndClearsAfterLifetime() async throws {
+        let board = scratchPasteboard()
+        let copier = CodeAutoCopy(pasteboard: board, lifetime: .milliseconds(100))
+        XCTAssertTrue(copier.received("482913", enabled: true, locked: false))
+        XCTAssertEqual(board.string(forType: .string), "482913")
+        XCTAssertTrue(board.types?.contains(CodeClipboard.concealed) == true)
+        try await Task.sleep(for: .milliseconds(400))
+        XCTAssertNil(board.string(forType: .string), "the code must be cleared after its lifetime")
+    }
+
+    func testAutoCopyKeepsSomethingCopiedAfterIt() async throws {
+        let board = scratchPasteboard()
+        let copier = CodeAutoCopy(pasteboard: board, lifetime: .milliseconds(100))
+        copier.received("482913", enabled: true, locked: false)
+        board.clearContents()
+        board.setString("my own text", forType: .string)
+        try await Task.sleep(for: .milliseconds(400))
+        XCTAssertEqual(board.string(forType: .string), "my own text")
+    }
+
+    // MARK: Downloads
+
+    func testDownloadNamesAreSafeAndNeverOverwrite() throws {
+        XCTAssertEqual(DownloadLocation.sanitizedName("../../etc/passwd"), "-..-etc-passwd")
+        XCTAssertEqual(DownloadLocation.sanitizedName(".hidden"), "hidden")
+        XCTAssertEqual(DownloadLocation.sanitizedName("  "), "Download")
+        let dir = try temporaryDirectory()
+        XCTAssertEqual(DownloadLocation.uniqueDestination(for: "photo.jpg", in: dir).lastPathComponent, "photo.jpg")
+        FileManager.default.createFile(atPath: dir.appendingPathComponent("photo.jpg").path, contents: Data())
+        FileManager.default.createFile(atPath: dir.appendingPathComponent("photo 2.jpg").path, contents: Data())
+        XCTAssertEqual(DownloadLocation.uniqueDestination(for: "photo.jpg", in: dir).lastPathComponent, "photo 3.jpg")
+        let inProgress = dir.appendingPathComponent("photo 3.jpg")
+        XCTAssertEqual(DownloadLocation.uniqueDestination(for: "photo.jpg", in: dir, reserved: [inProgress]).lastPathComponent,
+                       "photo 4.jpg")
+    }
+
+    func testDownloadFolderChoice() throws {
+        let dir = try temporaryDirectory()
+        XCTAssertNil(DownloadLocation.folder(for: .ask, chosen: dir.path))
+        XCTAssertEqual(DownloadLocation.folder(for: .folder, chosen: dir.path)?.standardizedFileURL.path,
+                       dir.standardizedFileURL.path)
+        XCTAssertEqual(DownloadLocation.folder(for: .folder, chosen: "/no/such/folder"), DownloadLocation.downloadsDirectory)
+        XCTAssertEqual(DownloadLocation.folder(for: .downloads, chosen: dir.path), DownloadLocation.downloadsDirectory)
+    }
+
+    func testOnlyTheMessagesPageMayStartADownload() {
+        let blob = URL(string: "blob:https://messages.google.com/1234")!
+        let image = URL(string: "https://lh3.googleusercontent.com/photo")!
+        XCTAssertTrue(DownloadController.allowsDownload(url: blob, sourceScheme: "https", sourceHost: "messages.google.com", locked: false))
+        XCTAssertTrue(DownloadController.allowsDownload(url: image, sourceScheme: "https", sourceHost: "messages.google.com", locked: false))
+        XCTAssertFalse(DownloadController.allowsDownload(url: blob, sourceScheme: "https", sourceHost: "messages.google.com", locked: true))
+        XCTAssertFalse(DownloadController.allowsDownload(url: blob, sourceScheme: "https", sourceHost: "evil.example", locked: false))
+        XCTAssertFalse(DownloadController.allowsDownload(url: URL(string: "https://evil.example/x.dmg")!,
+                                                         sourceScheme: "https", sourceHost: "messages.google.com", locked: false))
+        XCTAssertFalse(DownloadController.allowsDownload(url: URL(string: "file:///etc/passwd")!,
+                                                         sourceScheme: "https", sourceHost: "messages.google.com", locked: false))
+        XCTAssertTrue(DownloadController.responseIsDownload(canShowMIMEType: false, contentDisposition: nil))
+        XCTAssertTrue(DownloadController.responseIsDownload(canShowMIMEType: true, contentDisposition: "attachment; filename=a.jpg"))
+        XCTAssertFalse(DownloadController.responseIsDownload(canShowMIMEType: true, contentDisposition: "inline"))
+    }
+
+    // The real WebKit path: a page download (an <a download> of a blob, the
+    // shape a "Download" button takes) under the messages.google.com origin,
+    // decided by the same policy and saved by the controller. No window.
+    private final class Navigator: NSObject, WKNavigationDelegate {
+        var decisions: [Bool] = []
+        func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
+                     decisionHandler: @escaping @MainActor @Sendable (WKNavigationActionPolicy) -> Void) {
+            guard action.shouldPerformDownload, let url = action.request.url else { decisionHandler(.allow); return }
+            let origin = action.sourceFrame.securityOrigin
+            let allowed = DownloadController.allowsDownload(url: url, sourceScheme: origin.protocol,
+                                                             sourceHost: origin.host, locked: false)
+            decisions.append(allowed)
+            decisionHandler(allowed ? .download : .cancel)
+        }
+        func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) {
+            MainActor.assumeIsolated { DownloadController.shared.adopt(download) }
+        }
+    }
+
+    func testPageDownloadIsSavedToTheChosenFolderAndQuarantined() async throws {
+        let dir = try temporaryDirectory()
+        let previous = (Preferences.downloadLocation, Preferences.downloadFolder)
+        Preferences.downloadLocation = .folder
+        Preferences.downloadFolder = dir.path
+        defer { Preferences.downloadLocation = previous.0; Preferences.downloadFolder = previous.1 }
+
+        let navigator = Navigator()
+        let config = WKWebViewConfiguration()
+        config.websiteDataStore = .nonPersistent()
+        let webView = WKWebView(frame: NSRect(x: 0, y: 0, width: 400, height: 300), configuration: config)
+        webView.navigationDelegate = navigator
+        let html = """
+        <html><body><script>
+        function save() {
+          var a = document.createElement('a');
+          a.href = URL.createObjectURL(new Blob(['fixture-bytes'], {type: 'image/png'}));
+          a.download = 'photo.png'; document.body.appendChild(a); a.click();
+        }
+        </script></body></html>
+        """
+        webView.loadHTMLString(html, baseURL: VMHarness.fixtureBaseURL)
+        let saved = dir.appendingPathComponent("photo.png")
+        var deadline = Date().addingTimeInterval(5)
+        while webView.isLoading && Date() < deadline { try await Task.sleep(for: .milliseconds(50)) }
+        _ = try await webView.evaluateJavaScript("save()")
+        deadline = Date().addingTimeInterval(10)
+        while (try? Data(contentsOf: saved)) != Data("fixture-bytes".utf8) && Date() < deadline {
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        XCTAssertEqual(navigator.decisions, [true], "the page's download must be decided as an allowed download")
+        XCTAssertEqual(try? Data(contentsOf: saved), Data("fixture-bytes".utf8))
+        // Quarantine is set on finish, right after the bytes land.
+        deadline = Date().addingTimeInterval(3)
+        var quarantine: [String: Any]?
+        while quarantine == nil && Date() < deadline {
+            quarantine = try? saved.resourceValues(forKeys: [.quarantinePropertiesKey]).quarantineProperties
+            if quarantine == nil { try await Task.sleep(for: .milliseconds(100)) }
+        }
+        XCTAssertEqual(quarantine?[kLSQuarantineAgentNameKey as String] as? String, "Textem")
+    }
+}

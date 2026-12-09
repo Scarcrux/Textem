@@ -37,6 +37,11 @@ launch() {  # launch <plant|none> <locked:0|1>  (fresh preferences)
   defaults write "$BUNDLE" hasSeenOnboarding -bool true
   defaults write "$BUNDLE" requireAppUnlock -bool "$([ "$2" = 1 ] && echo true || echo false)"
   [ "${GLOBAL_COPY_CODE:-0}" = 1 ] && defaults write "$BUNDLE" globalCopyCode -bool true
+  if [ -n "${CUSTOMIZATION_FOLDER:-}" ]; then
+    defaults write "$BUNDLE" autoCopyCodes -bool true
+    defaults write "$BUNDLE" downloadLocation -string folder
+    defaults write "$BUNDLE" downloadFolder -string "$CUSTOMIZATION_FOLDER"
+  fi
   relaunch "$1"
 }
 relaunch() {  # relaunch <plant|none>  (keeps preferences, as a real quit and reopen)
@@ -205,7 +210,49 @@ check_shortcut_behavior() {
   return 70
 }
 
+check_customization() {
+  local plant="$1" folder="$2" response
+  CUSTOMIZATION_FOLDER="$folder" launch "$plant" 1 || return 70
+  [[ "$(last_event started)" == *"\"plant\":\"$plant\""* ]] || return 70
+  printf '%s' 'textem-vm-customization-seed' | pbcopy || return 70
+  response=$(js "fixture.receive('B','Bank Alerts','Your verification code is 237814') ? 'arrived' : 'failed'") || return 70
+  [ "$(field "$response" result)" = arrived ] && wait_event notification 10 || return 70
+  shortcut_state_is pasteboard textem-vm-customization-seed || return 70
+  response=$(cmd '"op":"unlock"') || return 70
+  [ "$(field "$response" ok)" = true ] && shortcut_state_is locked false || return 70
+  response=$(js "fixture.receive('B','Bank Alerts','Your verification code is 482913') ? 'arrived' : 'failed'") || return 70
+  [ "$(field "$response" result)" = arrived ] || return 70
+  if ! shortcut_state_is pasteboard 482913; then
+    shortcut_state_is pasteboard textem-vm-customization-seed || return 70
+    verdict customization "$plant" fail "unlocked incoming code did not reach clipboard"
+    return 1
+  fi
+  response=$(js "(() => { let link = document.createElement('a'); link.href = URL.createObjectURL(new Blob(['fixture-download'])); link.download = 'fixture.txt'; document.body.appendChild(link); link.click(); return 'clicked'; })()") || return 70
+  [ "$(field "$response" result)" = clicked ] || return 70
+  for _ in $(seq 1 40); do
+    if [ "$(cat "$folder/fixture.txt" 2>/dev/null)" = fixture-download ] &&
+       xattr -p com.apple.quarantine "$folder/fixture.txt" >/dev/null 2>&1; then
+      verdict customization "$plant" pass "locked code withheld; unlocked code copied; download saved and quarantined"
+      return 0
+    fi
+    sleep .25
+  done
+  verdict customization "$plant" fail "download absent, incorrect or missing quarantine"
+  return 70
+}
+
 case "${1:-all}" in
+  customization_pair)
+    [ "$(sysctl -n kern.hv_vmm_present 2>/dev/null)" = 1 ] || exit 70
+    folder=$(mktemp -d "$HOME/textem-customization.XXXXXX") || exit 70
+    trap 'pkill -x Textem 2>/dev/null || true; rm -f "$folder/fixture.txt"; rmdir "$folder"' EXIT
+    red=0
+    check_customization suppress-auto-copy "$folder" || red=$?
+    [ "$red" -eq 1 ] || { echo "Invalid customization red control (exit $red)"; exit 70; }
+    echo "red_exit=$red"
+    check_customization none "$folder" || exit $?
+    echo "green_exit=0"
+    exit 0 ;;
   shortcut_behavior_pair)
     # Check the guest before the driver resets its fixture preferences.
     [ "$(sysctl -n kern.hv_vmm_present 2>/dev/null)" = 1 ] || exit 70

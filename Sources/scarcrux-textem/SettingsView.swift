@@ -19,6 +19,12 @@ struct SettingsView: View {
     @State private var choosingCodeShortcut = false
     @State private var confirmingCodeDeletion = false
     @AppStorage("copyCodeNotifications") private var copyCodeNotifications = true
+    @AppStorage("autoCopyCodes") private var autoCopyCodes = false
+    @AppStorage("notificationSound") private var notificationSound = NotificationSoundChoice.defaultName
+    @AppStorage("dockBounce") private var dockBounce = DockBounce.off
+    @AppStorage("downloadLocation") private var downloadLocation = DownloadLocation.downloads
+    @AppStorage("downloadFolder") private var downloadFolder = ""
+    @State private var systemSounds = NotificationSoundChoice.systemSounds()
     @State private var showPhoneTools = Preferences.showPhoneTools
     @State private var launchAtLogin = LoginItem.isEnabled
     @StateObject private var nativeCodes: NativeAutoFillCoordinator
@@ -89,16 +95,35 @@ struct SettingsView: View {
             Section {
                 Toggle("Mute notifications", isOn: notifying($notificationsMuted))
                 Toggle("Hide sender and message preview", isOn: notifying($hideNotificationPreview))
+                Picker("Sound", selection: Binding(
+                    get: { notificationSound },
+                    set: { notificationSound = $0; NotificationSoundChoice.preview($0) }
+                )) {
+                    Text("Default").tag(NotificationSoundChoice.defaultName)
+                    Text("None").tag(NotificationSoundChoice.noneName)
+                    Divider()
+                    ForEach(systemSounds, id: \.self) { Text($0).tag($0) }
+                }
+                Picker(selection: $dockBounce) {
+                    ForEach(DockBounce.allCases, id: \.self) { Text($0.title).tag($0) }
+                } label: {
+                    row("Bounce the Dock icon", "When a message arrives while Textem is in the background.")
+                }
+                .disabled(menuBarOnly)
             } header: {
                 Text("Notifications")
             } footer: {
-                footer("The Dock badge still updates while notifications are muted.")
+                footer("The Dock badge still updates while notifications are muted. macOS Notifications settings and Focus can still silence sounds.")
             }
 
             Section {
                 Toggle(isOn: notifying($copyCodeNotifications)) {
                     row("Copy Code button in notifications",
                         "Notifications for texts with a verification code get a Copy Code button.")
+                }
+                Toggle(isOn: $autoCopyCodes) {
+                    row("Copy codes automatically",
+                        "Copies a code as soon as it arrives and clears it from the clipboard after a minute, unless you’ve copied something else. Other apps can read the clipboard meanwhile. Never while Textem is locked.")
                 }
                 Toggle(isOn: Binding(
                     get: { globalCopyCode },
@@ -164,7 +189,18 @@ struct SettingsView: View {
                         row("Lock immediately when I switch away",
                             "Also locks when you minimize or close the Textem window.")
                     }
-                    Toggle("Lock after 5 minutes of inactivity in Textem", isOn: $appLock.lockWhenAway)
+                    Picker("Lock after inactivity in Textem", selection: Binding(
+                        get: { appLock.lockWhenAway ? appLock.awayMinutes : 0 },
+                        set: { minutes in
+                            if minutes > 0 { appLock.awayMinutes = minutes }
+                            appLock.lockWhenAway = minutes > 0
+                        }
+                    )) {
+                        Text("Never").tag(0)
+                        ForEach(AppLock.awayMinuteChoices, id: \.self) { minutes in
+                            Text(minutes == 60 ? "1 hour" : minutes == 1 ? "1 minute" : "\(minutes) minutes").tag(minutes)
+                        }
+                    }
                 }
                 if appLock.authenticationFailed && !appLock.lastAttemptCancelled {
                     Text("macOS didn’t confirm the change. Try again.")
@@ -194,6 +230,25 @@ struct SettingsView: View {
             }
 
             Section {
+                Picker("Save downloads to", selection: $downloadLocation) {
+                    ForEach(DownloadLocation.allCases, id: \.self) { Text($0.title).tag($0) }
+                }
+                if downloadLocation == .folder {
+                    HStack {
+                        Text(downloadFolder.isEmpty ? "No folder chosen (using Downloads)"
+                                                    : (downloadFolder as NSString).abbreviatingWithTildeInPath)
+                            .lineLimit(1).truncationMode(.middle).foregroundStyle(.secondary)
+                        Spacer()
+                        Button("Choose…") { chooseDownloadFolder() }
+                    }
+                }
+            } header: {
+                Text("Downloads")
+            } footer: {
+                footer("Photos and attachments you save from a conversation.")
+            }
+
+            Section {
                 Toggle(isOn: Binding(
                     get: { showPhoneTools },
                     set: { Preferences.showPhoneTools = $0; showPhoneTools = $0; settingsChanged() }
@@ -209,6 +264,16 @@ struct SettingsView: View {
         // The extra update controls make the intrinsic form taller than a
         // laptop's usable screen. Bound the window; grouped Form scrolls.
         .frame(width: 480, height: min(760, max(400, (NSScreen.main?.visibleFrame.height ?? 900) - 80)))
+    }
+
+    private func chooseDownloadFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.canCreateDirectories = true
+        panel.prompt = "Choose"
+        if !downloadFolder.isEmpty { panel.directoryURL = URL(fileURLWithPath: downloadFolder, isDirectory: true) }
+        if panel.runModal() == .OK, let url = panel.url { downloadFolder = url.path }
     }
 
     // A setting whose name alone doesn't say what it does gets one line of

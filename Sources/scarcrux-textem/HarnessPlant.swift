@@ -9,6 +9,7 @@ enum HarnessPlant: String, CaseIterable {
     case suppressCodePrompt = "suppress-code-prompt"      // in-conversation prompt never shows
     case chordNotPersisted = "chord-not-persisted"        // recorded global chord isn't saved
     case shortcutRaisesWindow = "shortcut-raises-window"  // locked shortcut raises Textem (1.0b4)
+    case suppressAutoCopy = "suppress-auto-copy"           // receipt never reaches the clipboard
 
     var isPlanted: Bool {
         #if DEBUG

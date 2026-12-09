@@ -297,6 +297,12 @@ final class WebViewController: NSViewController {
         if let newest = ReceivedCodes.detect(in: activityTracker.changedRows).rows.first,
            let code = CodeDetector.detect(newest.row.snippet)?.code {
             lastReceivedCode = RecentVerificationCode(code: code, receivedAt: .now)
+            CodeAutoCopy.shared.received(code, enabled: Preferences.autoCopyCodes && !HarnessPlant.suppressAutoCopy.isPlanted,
+                                         locked: AppLock.shared.isLocked)
+        }
+        if let attention = Preferences.dockBounce.request(newMessages: events.count, appActive: NSApp.isActive,
+                                                          menuBarOnly: Preferences.menuBarOnly) {
+            NSApp.requestUserAttention(attention)
         }
         let plan = ReceivedCodes.plan(events: events, changed: activityTracker.changedRows,
                                       notify: Self.shouldNotify(appActive: NSApp.isActive, locked: AppLock.shared.isLocked,
@@ -1205,6 +1211,16 @@ extension WebViewController: WKNavigationDelegate {
             return
         }
 
+        // A download link (Download on a photo, an attachment) is saved, not
+        // navigated to; only the Messages page itself may start one.
+        if navigationAction.shouldPerformDownload {
+            let origin = navigationAction.sourceFrame.securityOrigin
+            decisionHandler(DownloadController.allowsDownload(
+                url: url, sourceScheme: origin.protocol, sourceHost: origin.host,
+                locked: AppLock.shared.isLocked) ? .download : .cancel)
+            return
+        }
+
         let isEmbeddedFrame = navigationAction.targetFrame?.isMainFrame == false
         let isAllowed = isEmbeddedFrame
             ? WebNavigationPolicy.isAllowedEmbeddedURL(url)
@@ -1219,6 +1235,33 @@ extension WebViewController: WKNavigationDelegate {
             return
         }
         decisionHandler(.allow)
+    }
+
+    func webView(_ webView: WKWebView,
+                 decidePolicyFor navigationResponse: WKNavigationResponse,
+                 decisionHandler: @escaping @MainActor @Sendable (WKNavigationResponsePolicy) -> Void) {
+        let disposition = (navigationResponse.response as? HTTPURLResponse)?
+            .value(forHTTPHeaderField: "Content-Disposition")
+        let download = DownloadController.responseIsDownload(
+            canShowMIMEType: navigationResponse.canShowMIMEType, contentDisposition: disposition)
+        guard download else { decisionHandler(.allow); return }
+        guard !OfflineMode.enabled,
+              let responseURL = navigationResponse.response.url,
+              let scheme = webView.url?.scheme, let host = webView.url?.host,
+              DownloadController.allowsDownload(url: responseURL, sourceScheme: scheme, sourceHost: host,
+                                                locked: AppLock.shared.isLocked) else {
+            decisionHandler(.cancel)
+            return
+        }
+        decisionHandler(.download)
+    }
+
+    func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) {
+        DownloadController.shared.adopt(download)
+    }
+
+    func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) {
+        DownloadController.shared.adopt(download)
     }
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {

@@ -130,7 +130,7 @@ final class NotificationManager: NSObject {
     func notifyNewMessage(sender: String, snippet: String,
                           accountID: UUID, conversationID: String, code: String? = nil) {
         let content = UNMutableNotificationContent()
-        content.sound = .default
+        content.sound = NotificationSoundChoice.sound(for: Preferences.notificationSound)
         content.categoryIdentifier = code == nil ? Self.messageCategoryID : Self.messageWithCodeCategoryID
         content.threadIdentifier = "\(accountID.uuidString):\(conversationID)"
         content.userInfo = [
@@ -152,7 +152,7 @@ final class NotificationManager: NSObject {
     // conversation), which produces no new-message notification of its own.
     func notifyCode(_ code: String, sender: String, accountID: UUID, conversationID: String) {
         let content = UNMutableNotificationContent()
-        content.sound = .default
+        content.sound = NotificationSoundChoice.sound(for: Preferences.notificationSound)
         content.categoryIdentifier = Self.codeCategoryID
         content.threadIdentifier = "\(accountID.uuidString):\(conversationID)"
         content.userInfo = [Self.accountKey: accountID.uuidString, Self.conversationKey: conversationID]

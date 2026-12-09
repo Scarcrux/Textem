@@ -20,6 +20,10 @@ final class AppLock: ObservableObject {
     private static let enabledKey = "requireAppUnlock"
     private static let focusKey = "lockOnFocusLoss"
     private static let awayKey = "lockWhenAway"
+    private static let awayMinutesKey = "lockAwayMinutes"
+    /// Inactivity timeouts offered in Settings. 5 was the only one before.
+    static let awayMinuteChoices = [1, 5, 15, 60]
+    static let defaultAwayMinutes = 5
 
     @Published private(set) var isEnabled: Bool
     @Published private(set) var isLocked: Bool
@@ -35,6 +39,14 @@ final class AppLock: ObservableObject {
             scheduleAwayLock()
         }
     }
+    /// Minutes of inactivity before `lockWhenAway` locks; one of
+    /// `awayMinuteChoices`.
+    @Published var awayMinutes: Int {
+        didSet {
+            defaults.set(awayMinutes, forKey: Self.awayMinutesKey)
+            scheduleAwayLock()
+        }
+    }
     @Published var lockOnFocusLoss: Bool {
         didSet { defaults.set(lockOnFocusLoss, forKey: Self.focusKey) }
     }
@@ -44,7 +56,9 @@ final class AppLock: ObservableObject {
     private let touchIDStatus: @MainActor () -> TouchIDStatus
     private let authenticate: @MainActor (LAContext, LAPolicy, String) async -> Bool
     private let touchIDPresent: @MainActor () -> Bool
-    private let awayDelay: Duration
+    /// Tests shorten the delay; otherwise it comes from `awayMinutes`.
+    private let awayDelayOverride: Duration?
+    private var awayDelay: Duration { awayDelayOverride ?? .seconds(awayMinutes * 60) }
     private var context: LAContext?
     private var awayTask: Task<Void, Never>?
     private var promptedDuringFocus = false
@@ -55,7 +69,7 @@ final class AppLock: ObservableObject {
         case available, lockedOut, unavailable
     }
 
-    init(defaults: UserDefaults = .standard, awayDelay: Duration = .seconds(300),
+    init(defaults: UserDefaults = .standard, awayDelay: Duration? = nil,
          touchIDStatus: @escaping @MainActor () -> TouchIDStatus = {
              var error: NSError?
              if LAContext().canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &error) {
@@ -90,7 +104,7 @@ final class AppLock: ObservableObject {
          }) {
         self.defaults = defaults
         self.touchIDPresent = touchIDPresent
-        self.awayDelay = awayDelay
+        self.awayDelayOverride = awayDelay
         self.touchIDStatus = touchIDStatus
         self.authenticate = authenticate
         let enabled = defaults.bool(forKey: Self.enabledKey)
@@ -98,6 +112,8 @@ final class AppLock: ObservableObject {
         isLocked = enabled
         lockOnFocusLoss = defaults.bool(forKey: Self.focusKey)
         lockWhenAway = defaults.bool(forKey: Self.awayKey)
+        let stored = defaults.integer(forKey: Self.awayMinutesKey)
+        awayMinutes = Self.awayMinuteChoices.contains(stored) ? stored : Self.defaultAwayMinutes
     }
 
     func setEnabled(_ enabled: Bool) async {

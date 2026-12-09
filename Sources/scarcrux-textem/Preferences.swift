@@ -19,6 +19,11 @@ enum Preferences {
         static let hideAvatars = "hideAvatars"
         static let copyCodeNotifications = "copyCodeNotifications"
         static let showPhoneTools = "showPhoneTools"
+        static let notificationSound = "notificationSound"
+        static let dockBounce = "dockBounce"
+        static let autoCopyCodes = "autoCopyCodes"
+        static let downloadLocation = "downloadLocation"
+        static let downloadFolder = "downloadFolder"
     }
 
     // Posted when a privacy toggle changes so the live web view re-applies CSS.
@@ -100,5 +105,36 @@ enum Preferences {
     static var notificationsMuted: Bool {
         get { defaults.bool(forKey: Key.notificationsMuted) }
         set { defaults.set(newValue, forKey: Key.notificationsMuted) }
+    }
+
+    // Sound for message notifications: NotificationSoundChoice's "default",
+    // "none", or a /System/Library/Sounds name.
+    static var notificationSound: String {
+        get { defaults.string(forKey: Key.notificationSound) ?? NotificationSoundChoice.defaultName }
+        set { defaults.set(newValue, forKey: Key.notificationSound) }
+    }
+
+    // Bounce the Dock icon for new messages while Textem is in the background.
+    static var dockBounce: DockBounce {
+        get { defaults.string(forKey: Key.dockBounce).flatMap(DockBounce.init(rawValue:)) ?? .off }
+        set { defaults.set(newValue.rawValue, forKey: Key.dockBounce) }
+    }
+
+    // Copy arriving verification codes without a click (off by default).
+    static var autoCopyCodes: Bool {
+        get { defaults.bool(forKey: Key.autoCopyCodes) }
+        set { defaults.set(newValue, forKey: Key.autoCopyCodes) }
+    }
+
+    // Where downloads from the page are saved.
+    static var downloadLocation: DownloadLocation {
+        get { defaults.string(forKey: Key.downloadLocation).flatMap(DownloadLocation.init(rawValue:)) ?? .downloads }
+        set { defaults.set(newValue.rawValue, forKey: Key.downloadLocation) }
+    }
+
+    // The folder for DownloadLocation.folder (a path; Textem isn't sandboxed).
+    static var downloadFolder: String? {
+        get { defaults.string(forKey: Key.downloadFolder) }
+        set { defaults.set(newValue, forKey: Key.downloadFolder) }
     }
 }
