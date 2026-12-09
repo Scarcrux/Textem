@@ -141,7 +141,8 @@ final class ConversationCodeBar: NSStackView {
 
     override func draw(_ dirtyRect: NSRect) {
         NSColor.windowBackgroundColor.setFill()
-        dirtyRect.fill()
+        // AppKit can invalidate beyond this view's bounds when clipping is off.
+        dirtyRect.intersection(bounds).fill()
         super.draw(dirtyRect)
     }
 

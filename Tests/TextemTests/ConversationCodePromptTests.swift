@@ -88,6 +88,26 @@ final class ConversationCodePromptTests: XCTestCase {
         XCTAssertNil(code.freshValue(at: received.advanced(by: .seconds(180))))
     }
 
+    func testPromptBackgroundStaysInsideBarDuringOversizedRedraw() throws {
+        let bar = ConversationCodeBar(frame: NSRect(x: 0, y: 0, width: 160, height: 36))
+        let bitmap = try XCTUnwrap(NSBitmapImageRep(
+            bitmapDataPlanes: nil, pixelsWide: 160, pixelsHigh: 120, bitsPerSample: 8,
+            samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+            bytesPerRow: 0, bitsPerPixel: 0
+        ))
+        let graphics = try XCTUnwrap(NSGraphicsContext(bitmapImageRep: bitmap))
+        NSGraphicsContext.saveGraphicsState()
+        defer { NSGraphicsContext.restoreGraphicsState() }
+        NSGraphicsContext.current = graphics
+        let invalidated = NSRect(x: 0, y: 0, width: 160, height: 120)
+        graphics.cgContext.clear(invalidated)
+
+        bar.draw(invalidated)
+
+        let paintedRows = (0..<120).filter { (bitmap.colorAt(x: 80, y: $0)?.alphaComponent ?? 0) > 0.9 }
+        XCTAssertEqual(paintedRows.count, 36, "The invalidated conversation area must stay transparent")
+    }
+
     func testRenderCopyPrompt() throws {
         guard let output = ProcessInfo.processInfo.environment["TEXTEM_CODE_PROMPT_SNAPSHOTS"] else {
             throw XCTSkip("Enable the prompt snapshot directory to render.")
