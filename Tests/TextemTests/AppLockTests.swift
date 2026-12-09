@@ -53,6 +53,35 @@ final class AppLockTests: XCTestCase {
         XCTAssertTrue(lock.isLocked)
     }
 
+    func testDisablingAppLockRequiresAuthenticationAndSurvivesRelaunch() async throws {
+        let (defaults, suite) = try isolatedDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(true, forKey: "requireAppUnlock")
+        var allowsAuthentication = true
+        let lock = AppLock(defaults: defaults, authenticate: { _, _, _ in allowsAuthentication })
+        let unlocked = await lock.unlock()
+        XCTAssertTrue(unlocked)
+
+        allowsAuthentication = false
+        await lock.setEnabled(false)
+        XCTAssertTrue(lock.isEnabled, "A denied request must leave App Lock enabled")
+        lock.lock()
+        XCTAssertTrue(lock.isLocked, "A session lock must still apply after denial")
+
+        let relaunched = AppLock(defaults: defaults, authenticate: { _, _, _ in true })
+        XCTAssertTrue(relaunched.isLocked, "A denied request must leave the preference enabled on disk")
+        let unlockedAfterRelaunch = await relaunched.unlock()
+        XCTAssertTrue(unlockedAfterRelaunch)
+        await relaunched.setEnabled(false)
+        XCTAssertFalse(relaunched.isEnabled)
+        relaunched.lock()
+        XCTAssertFalse(relaunched.isLocked)
+
+        let disabledRelaunch = AppLock(defaults: defaults)
+        XCTAssertFalse(disabledRelaunch.isEnabled)
+        XCTAssertFalse(disabledRelaunch.isLocked)
+    }
+
     func testAwayTimerLocksOnlyWhenEnabled() async throws {
         let (defaults, suite) = try isolatedDefaults()
         defer { defaults.removePersistentDomain(forName: suite) }
