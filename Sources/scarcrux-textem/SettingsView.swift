@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 // The Preferences UI. Uses @AppStorage bound to the same UserDefaults keys
 // as `Preferences`, plus custom bindings for the toggles that have side
@@ -21,6 +22,9 @@ struct SettingsView: View {
     @AppStorage("copyCodeNotifications") private var copyCodeNotifications = true
     @AppStorage("autoCopyCodes") private var autoCopyCodes = false
     @AppStorage("notificationSound") private var notificationSound = NotificationSoundChoice.defaultName
+    @AppStorage("customNotificationSoundFile") private var customNotificationSoundFile = ""
+    @AppStorage("customNotificationSoundLabel") private var customNotificationSoundLabel = ""
+    @State private var soundImportError: String?
     @AppStorage("dockBounce") private var dockBounce = DockBounce.off
     @AppStorage("downloadLocation") private var downloadLocation = DownloadLocation.downloads
     @AppStorage("downloadFolder") private var downloadFolder = ""
@@ -103,7 +107,11 @@ struct SettingsView: View {
                     Text("None").tag(NotificationSoundChoice.noneName)
                     Divider()
                     ForEach(systemSounds, id: \.self) { Text($0).tag($0) }
+                    if !customNotificationSoundFile.isEmpty {
+                        Text(customNotificationSoundLabel).tag(customNotificationSoundFile)
+                    }
                 }
+                Button("Choose Audio File…", action: chooseNotificationSound)
                 Picker(selection: $dockBounce) {
                     ForEach(DockBounce.allCases, id: \.self) { Text($0.title).tag($0) }
                 } label: {
@@ -264,6 +272,34 @@ struct SettingsView: View {
         // The extra update controls make the intrinsic form taller than a
         // laptop's usable screen. Bound the window; grouped Form scrolls.
         .frame(width: 480, height: min(760, max(400, (NSScreen.main?.visibleFrame.height ?? 900) - 80)))
+        .alert("Couldn’t Use Audio File", isPresented: Binding(
+            get: { soundImportError != nil },
+            set: { if !$0 { soundImportError = nil } }
+        )) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(soundImportError ?? "")
+        }
+    }
+
+    private func chooseNotificationSound() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.audio]
+        panel.prompt = "Choose"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            let previous = NotificationSoundChoice.customFile(customNotificationSoundFile)
+            let filename = try NotificationSoundChoice.importSound(from: url)
+            customNotificationSoundLabel = url.deletingPathExtension().lastPathComponent
+            customNotificationSoundFile = filename
+            notificationSound = filename
+            NotificationSoundChoice.preview(filename)
+            if let previous { try? FileManager.default.removeItem(at: previous) }
+        } catch let error as NotificationSoundChoice.ImportError {
+            soundImportError = error.errorDescription
+        } catch {
+            soundImportError = "Textem couldn’t read or save that clip. Try a different audio file."
+        }
     }
 
     private func chooseDownloadFolder() {

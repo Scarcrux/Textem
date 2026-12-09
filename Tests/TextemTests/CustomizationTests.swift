@@ -1,4 +1,5 @@
 import AppKit
+import AVFoundation
 import UserNotifications
 import WebKit
 import XCTest
@@ -32,6 +33,31 @@ final class CustomizationTests: XCTestCase {
             FileManager.default.createFile(atPath: dir.appendingPathComponent(name).path, contents: Data())
         }
         XCTAssertEqual(NotificationSoundChoice.systemSounds(in: dir), ["Glass", "Ping"])
+    }
+
+    func testCustomSoundImportKeepsAPlayableCopyAndRejectsLongClips() throws {
+        let directory = try temporaryDirectory()
+        let sounds = directory.appendingPathComponent("Library/Sounds", isDirectory: true)
+        func fixture(_ name: String, frames: AVAudioFrameCount) throws -> URL {
+            let url = directory.appendingPathComponent(name)
+            let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 8_000, channels: 1))
+            let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames))
+            buffer.frameLength = frames
+            let file = try AVAudioFile(forWriting: url, settings: format.settings)
+            try file.write(from: buffer)
+            return url
+        }
+        let clip = try fixture("fixture.caf", frames: 2_000)
+        let name = try NotificationSoundChoice.importSound(from: clip, into: sounds)
+        try FileManager.default.removeItem(at: clip)
+        let saved = try AVAudioFile(forReading: sounds.appendingPathComponent(name))
+        XCTAssertEqual(saved.length, 2_000)
+        XCTAssertEqual(NotificationSoundChoice.sound(for: name, available: [], customDirectory: sounds),
+                       UNNotificationSound(named: UNNotificationSoundName(name)))
+        let long = try fixture("long.caf", frames: 240_000)
+        XCTAssertThrowsError(try NotificationSoundChoice.importSound(from: long, into: sounds))
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: sounds.path), [name])
+        XCTAssertEqual(NotificationSoundChoice.sound(for: "../fixture.caf", available: [], customDirectory: sounds), .default)
     }
 
     // MARK: Dock bounce
