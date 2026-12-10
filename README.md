@@ -17,9 +17,10 @@ bundled Chromium.
 
 **Documentation:** step-by-step help is at [textem.scarcrux.com/docs](https://textem.scarcrux.com/docs/).
 
-**Status: 1.0 public beta (1.0b6).** Download the signed, notarized app from
-[GitHub Releases](https://github.com/Scarcrux/Textem/releases/latest). Textem
-checks for updates once a day and asks before installing one.
+**Status: 1.0 public beta (latest: 1.0b8).** Download the signed, notarized
+app from [GitHub Releases](https://github.com/Scarcrux/Textem/releases/latest).
+Textem checks for updates once a day and asks before installing one. See
+[What's New](https://textem.scarcrux.com/whats-new/) for each release.
 
 ## Requirements
 
@@ -67,6 +68,11 @@ open that exact conversation, or **Reply** right from the notification; the
 reply goes to the conversation it came from, and Textem tells you if it can't
 send. The Dock icon and menu-bar icon show your unread count.
 
+In **Settings → Notifications** you can pick the sound (a built-in Mac sound,
+none, or your own with **Choose Audio File…**) and whether the Dock icon
+bounces (**Off**, **Once** or **Until I open Textem**) when a message arrives
+while Textem is in the background.
+
 ### Verification codes
 
 When a text with a verification code arrives, its notification gets a
@@ -74,6 +80,13 @@ When a text with a verification code arrives, its notification gets a
 available for 3 minutes, is kept only in memory, and is copied marked as
 private so clipboard managers that respect that don't save it. **⇧⌘C** copies
 the latest code from the inbox.
+
+When the open conversation has a fresh code, a bar offers **Copy Code** and
+**Show Message**. You can also turn on **Copy codes automatically** (off by
+default; the clipboard is cleared after a minute unless you've copied something
+else) and a **Global Copy Latest Code shortcut** that works from any app
+(default ⌃⌥⌘C; change it in **Settings → Verification Codes**). Neither copies
+while Textem is locked.
 
 **AutoFill (experimental, macOS 15+, signed builds):** turn on *Textem Codes*
 in System Settings → General → AutoFill & Passwords and *AutoFill verification
@@ -108,7 +121,8 @@ hide the Dock icon (menu bar only), and choose whether closing the window quits.
 | Reload / reload and reconnect | ⌘R / ⇧⌘R |
 | Settings | ⌘, |
 
-**Window → Always on Top** keeps Textem above other windows.
+Copy a fresh code from any app with ⌃⌥⌘C once the global shortcut is on in
+Settings. **Window → Always on Top** keeps Textem above other windows.
 
 ### Multiple accounts (macOS 14+)
 
@@ -123,9 +137,18 @@ from notifications. These change only what's shown on your Mac.
 
 **Settings → App Lock** can require Touch ID or your Mac password to open
 Textem. It locks at launch and when your Mac sleeps or locks, and optionally
-when you switch away or after five minutes idle. While locked, Textem's
+when you switch away or after a period of inactivity you choose (1 minute to
+1 hour, or never). While locked, Textem's
 notifications are cleared and new ones show no preview. The lock protects the
 window; your session on disk relies on your Mac login and FileVault.
+
+### Downloads
+
+Save a photo with Control-click → **Download Image**, or a file attachment with
+its download arrow. **Settings → Downloads** chooses where files go:
+**Downloads**, **Ask each time** or **Other folder**. Textem never overwrites a
+file; a second copy gets a number. Files are marked as downloaded from the
+internet, like Safari downloads, and nothing is saved while Textem is locked.
 
 ### Offline Mode (experimental)
 
