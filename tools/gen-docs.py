@@ -9,12 +9,12 @@ generated HTML.
 import html, pathlib
 
 SITE = "https://textem.scarcrux.com"
-UPDATED = "2026-11-24"
+UPDATED = "2026-12-10"
 OUT = pathlib.Path("docs/docs")
 
 GROUPS = [
     ("start", "Start here", ["install", "sign-in"]),
-    ("everyday", "Everyday use", ["notifications", "codes", "accounts-shortcuts"]),
+    ("everyday", "Everyday use", ["notifications", "codes", "downloads", "accounts-shortcuts"]),
     ("yours", "Make it yours", ["privacy-offline"]),
     ("help", "Help", ["troubleshooting"]),
 ]
@@ -84,6 +84,12 @@ PAGES = {
 <ul><li><strong>Mute notifications</strong> stops banners. The Dock badge still updates.</li>
 <li><strong>Hide sender and message preview</strong> shows only "New message".</li></ul>
 <p>Mute is also in the menu-bar icon's menu.</p>"""),
+    ("Sound and Dock bounce", """
+<p>In <strong>Textem &gt; Settings…</strong>, under <strong>Notifications</strong>:</p>
+<ul><li><strong>Sound</strong>: choose <strong>Default</strong>, <strong>None</strong>, or one of the Mac's built-in sounds. Textem plays each one as you pick it.</li>
+<li><strong>Choose Audio File…</strong> uses your own sound: a readable audio clip shorter than 30 seconds. It then appears in the Sound menu.</li>
+<li><strong>Bounce the Dock icon</strong>: <strong>Off</strong>, <strong>Once</strong>, or <strong>Until I open Textem</strong>, when a message arrives while Textem is in the background. It isn't available with <strong>Menu bar only</strong>, which hides the Dock icon.</li></ul>
+<p>macOS Notifications settings and Focus can still silence sounds.</p>"""),
     ("Test that notifications work", """
 <p>Choose <strong>Help &gt; Diagnostics &gt; Send Test Notification</strong>. If no banner appears, see <a href="/docs/troubleshooting/#no-notifications">No notifications</a>.</p>"""),
     ],
@@ -100,6 +106,11 @@ PAGES = {
 <li>To copy the most recent code at any time, choose <strong>Edit &gt; Copy Latest Code</strong> (""" + k("⇧", "⌘", "C") + """).</li>
 <li>To turn the button off: <strong>Textem &gt; Settings…</strong> &gt; <strong>Verification Codes</strong> &gt; <strong>Copy Code button in notifications</strong>.</li></ul>
 <p>Detection is cautious: it needs verification wording and exactly one 4–8 digit code, and ignores your own messages, promo codes, phone numbers and amounts. Notifications only offer newly received codes.</p>"""),
+    ("Copy codes automatically", """
+<p>Turn on <strong>Copy codes automatically</strong> in <strong>Settings &gt; Verification Codes</strong> to copy each new code as soon as it arrives, ready to paste. It's off by default.</p>
+<ul><li>Textem clears the code from the clipboard after a minute, unless you've copied something else since.</li>
+<li>Other apps can read the clipboard in the meantime, so leave this off if that concerns you.</li>
+<li>It never copies while Textem is locked.</li></ul>"""),
     ("Copy from a conversation or another app", """
 <p>If the open conversation contains a detected verification code, choose <strong>Copy Code</strong> or use <strong>Show Message</strong> to find the original text. Check the age before using the code.</p>
 <p>To copy a fresh code while you are in another app, turn on <strong>Global Copy Latest Code shortcut</strong> in <strong>Settings &gt; Verification Codes</strong>. Choose <strong>Change Shortcut…</strong>, press a letter or number with at least two modifiers including Command or Control, then click <strong>Save</strong>. The global shortcut uses codes received in the active Textem account in the last three minutes.</p>"""),
@@ -112,6 +123,26 @@ PAGES = {
 <p>If the text ends in the form <code>@example.com #123456</code>, macOS can also suggest that code directly on example.com. Apple's own "From Messages" suggestions only read Apple's Messages and Mail apps, so Textem uses Apple's AutoFill provider system instead.</p>"""),
     ],
     related=["notifications", "privacy-offline", "troubleshooting"]),
+
+"downloads": dict(
+    title="Save photos and attachments",
+    lead="Save pictures and files from a conversation to the folder you choose.",
+    sections=[
+    ("Save a photo or file", """
+<ul><li><strong>A photo:</strong> Control-click it (or right-click) and choose <strong>Download Image</strong>.</li>
+<li><strong>A file attachment</strong>, such as a PDF: click the download arrow on the attachment in the conversation.</li></ul>
+<p>Textem saves it to your downloads folder, and macOS marks it as downloaded from the internet, the same as a file saved in Safari.</p>"""),
+    ("Choose where files go", """
+<p>In <strong>Textem &gt; Settings…</strong>, under <strong>Downloads</strong>, set <strong>Save downloads to</strong>:</p>
+<ul><li><strong>Downloads</strong>: your Downloads folder (the default).</li>
+<li><strong>Ask each time</strong>: Textem shows a save window so you pick the name and place.</li>
+<li><strong>Other folder</strong>: click <strong>Choose…</strong> and pick a folder. Until you do, files go to Downloads.</li></ul>"""),
+    ("Saving the same file again", """
+<p>Textem never replaces a file. If a file with the same name is already there, the new copy gets a number, such as <code>Receipt 2.pdf</code>, so you keep both.</p>"""),
+    ("When saving is off", """
+<p>Nothing is saved while Textem is locked or in <strong>Offline Mode</strong>. Unlock Textem, or choose <strong>Go Online</strong>, and try again. Only Google Messages itself can start a download inside Textem.</p>"""),
+    ],
+    related=["privacy-offline", "notifications", "troubleshooting"]),
 
 "accounts-shortcuts": dict(
     title="Accounts, menu bar and shortcuts",
@@ -149,12 +180,13 @@ PAGES = {
 <li><strong>Notifications &gt; Hide sender and message preview</strong>: banners say only "New message".</li></ul>
 <p>These change only what's shown on your Mac. Read receipts and what you send are unaffected.</p>"""),
     ("Lock the Textem window", """
-<p>In <strong>Settings &gt; App Lock</strong>, turn on <strong>Require Touch ID or your Mac password to open Textem</strong> (on a Mac without Touch ID it asks for your Mac password). Textem locks at launch and when your Mac sleeps or locks. You can also choose to lock immediately when you switch away, or after five minutes of inactivity in Textem.</p>
+<p>In <strong>Settings &gt; App Lock</strong>, turn on <strong>Require Touch ID or your Mac password to open Textem</strong> (on a Mac without Touch ID it asks for your Mac password). Textem locks at launch and when your Mac sleeps or locks. You can also choose <strong>Lock immediately when I switch away</strong>, and pick <strong>Lock after inactivity in Textem</strong>: <strong>Never</strong>, 1, 5, 15 minutes or 1 hour.</p>
 <p>Choose <strong>Lock Textem</strong> from the app menu or the Textem menu-bar icon to lock immediately. To unlock, choose <strong>Use Touch ID</strong>, or <strong>Use Mac Password…</strong> if macOS requires your password.</p>
 <p>While Textem is locked:</p>
 <ul><li>Its existing notifications are cleared, and new ones say only "Unlock Textem to see details."</li>
 <li>Locked notifications offer <strong>Reply</strong> (which asks you to unlock before sending) but not <strong>Copy Code</strong>, so a banner never reveals that a code arrived.</li>
 <li>The global copy-code shortcut asks macOS to unlock first, without bringing Textem to the front.</li>
+<li>Attachments can't be saved, and codes aren't copied automatically.</li>
 <li>The unread count in the Dock and menu bar stays visible.</li></ul>
 <p>The lock protects the Textem window. Your session and saved files rely on your Mac login and FileVault.</p>"""),
     ("What Textem connects to", """
@@ -270,8 +302,19 @@ def whats_new():
 <main id="main-content" tabindex="-1">
 <h1>What’s New</h1>
 <p class="lead">Release highlights, update instructions, and downloads for Textem.</p>
+<article class="release-entry" aria-labelledby="beta-8">
+<p class="release-date"><time datetime="2026-12-10">December 10, 2026</time> · Latest</p>
+<h2 id="beta-8">1.0 public beta 8</h2>
+<ul>
+<li>Save photos and file attachments from conversations. In <strong>Settings → Downloads</strong>, choose Downloads, a custom folder, or a prompt each time. Saving the same file again keeps both copies.</li>
+<li>Bring your own notification sound with <strong>Settings → Notifications → Choose Audio File…</strong>, and control when the Dock icon bounces.</li>
+<li>Choose whether to copy incoming verification codes automatically. The conversation prompt checks the latest message and stays within its bar.</li>
+</ul>
+<p>On beta 2 or later, choose <strong>Textem → Check for Updates…</strong>. On beta 1, download the app and replace the old copy in Applications.</p>
+<p class="release-links"><a href="https://github.com/Scarcrux/Textem/releases/download/v1.0.0-beta.8/Textem.dmg">Download beta 8</a><a href="https://github.com/Scarcrux/Textem/releases/tag/v1.0.0-beta.8">Full beta 8 release notes</a></p>
+</article>
 <article class="release-entry" aria-labelledby="beta-6">
-<p class="release-date"><time datetime="2026-11-24">November 24, 2026</time> · Latest</p>
+<p class="release-date"><time datetime="2026-11-24">November 24, 2026</time></p>
 <h2 id="beta-6">1.0 public beta 6</h2>
 <p><strong>Important fix for App Lock.</strong> In betas 4 and 5, a locked Textem stopped receiving messages, so no notifications arrived until you unlocked. Textem now keeps receiving messages while locked and notifies you without showing the sender or text. The lock screen still covers everything, and the hidden page can’t be clicked, typed into or read by VoiceOver.</p>
 <p>On beta 2 or later, choose <strong>Textem → Check for Updates…</strong>. On beta 1, download the new app and replace the old copy in Applications.</p>
