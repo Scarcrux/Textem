@@ -227,4 +227,157 @@ final class CustomizationTests: XCTestCase {
         }
         XCTAssertEqual(quarantine?[kLSQuarantineAgentNameKey as String] as? String, "Textem")
     }
+
+    #if DEBUG
+    func testObservedGoogleHelperHandshake() async throws {
+        guard let fixture = ProcessInfo.processInfo.environment["TEXTEM_OBSERVED_HELPER"] else {
+            throw XCTSkip("Supply the private static helper fixture to run this check.")
+        }
+        let helper = try XCTUnwrap(URL(string: String(contentsOfFile: fixture, encoding: .utf8)))
+        XCTAssertEqual(GoogleAttachmentDownloadGate.fingerprint(helper),
+                       "89a5c36a90a7bad5a5ef3c24924efb72c1817056a22d8e07c975af2c8a24f3d9")
+        let prefix = "data:text/html;charset=UTF-8;base64,"
+        let data = try XCTUnwrap(Data(base64Encoded: String(helper.absoluteString.dropFirst(prefix.count))))
+        let html = try XCTUnwrap(String(data: data, encoding: .utf8))
+        let rotated = html
+            .replacingOccurrences(of: #"id="nonce" value="[0-9.]+"#, with: #"id="nonce" value="1.2.3"#,
+                                  options: .regularExpression)
+            .replacingOccurrences(of: #"<script nonce="[A-Za-z0-9+/=_-]+"#, with: #"<script nonce="fixtureNonce"#,
+                                  options: .regularExpression)
+        func helperURL(_ document: String) throws -> URL {
+            try XCTUnwrap(URL(string: prefix + Data(document.utf8).base64EncodedString()))
+        }
+        let rotatedURL = try helperURL(rotated)
+        let tamperedURL = try helperURL(rotated.replacingOccurrences(of: "new MessageChannel", with: "new OtherChannel"))
+        XCTAssertNotEqual(rotatedURL, helper)
+        XCTAssertNotEqual(tamperedURL, rotatedURL)
+        var gate = GoogleAttachmentDownloadGate()
+        XCTAssertTrue(gate.allowHelper(rotatedURL, page: VMHarness.fixtureBaseURL,
+                                       fromMainMessages: true, intoChild: true, locked: false))
+        XCTAssertFalse(gate.allowHelper(tamperedURL, page: VMHarness.fixtureBaseURL,
+                                        fromMainMessages: true, intoChild: true, locked: false))
+        let controller = WebViewController(accountID: UUID(), dataStore: .nonPersistent(),
+                                           initialURL: URL(string: "about:blank"))
+        _ = controller.view
+        let production = try XCTUnwrap(controller.harnessWebView)
+        let cases = [
+            ("stock", WKWebView(), "", nil as String?, "executed"),
+            ("textem", production, "", nil, "executed"),
+            ("stock-srcdoc", WKWebView(), "", rotated, "executed"),
+            ("textem-srcdoc", production, "", rotated, "executed"),
+            ("textem-mismatched-srcdoc", production, "", "", "no-handshake"),
+            ("textem-csp", production, #"<meta http-equiv="Content-Security-Policy" content="frame-src 'none'">"#, nil, "frame-src")
+        ]
+        for (label, web, head, srcdoc, expected) in cases {
+            web.loadHTMLString("<html><head>\(head)</head><body id=\"helper-probe-fixture\">Fixture</body></html>", baseURL: VMHarness.fixtureBaseURL)
+            for _ in 0..<80 {
+                if !web.isLoading,
+                   (try? await web.evaluateJavaScript("document.body?.id")) as? String == "helper-probe-fixture" { break }
+                try await Task.sleep(for: .milliseconds(50))
+            }
+            _ = try await web.callAsyncJavaScript("""
+                window.textemHelperProbeResult = 'no-handshake';
+                addEventListener('securitypolicyviolation', event => {
+                   window.textemHelperProbeResult = event.effectiveDirective;
+                });
+                const frame = document.createElement('iframe');
+                frame.sandbox = 'allow-scripts allow-downloads';
+                addEventListener('message', event => {
+                   if (event.source !== frame.contentWindow || event.origin !== 'null' || event.ports.length !== 1) return;
+                   window.textemHelperProbeResult = 'handshake';
+                   const reply = new MessageChannel();
+                   reply.port1.onmessage = e => {
+                     window.textemHelperProbeResult = e.data?.result === 17 ? 'executed' : 'execution-error';
+                   };
+                   event.ports[0].postMessage({paramNames:[],code:'return 17;',values:[]},[reply.port2]);
+                });
+                frame.src = helper;
+                if (srcdoc !== null) frame.srcdoc = srcdoc;
+                document.body.appendChild(frame);
+                """, arguments: ["helper": rotatedURL.absoluteString, "srcdoc": srcdoc.map { $0 as Any } ?? NSNull()], in: nil, contentWorld: .page)
+            var outcome = ""
+            for _ in 0..<30 {
+                outcome = (try await web.evaluateJavaScript("window.textemHelperProbeResult")) as? String ?? "unavailable"
+                if outcome == expected || outcome == "execution-error" { break }
+                try await Task.sleep(for: .milliseconds(100))
+            }
+            print("OBSERVED_HELPER \(label) \(outcome) fixture=\(web.url == VMHarness.fixtureBaseURL)")
+            XCTAssertEqual(outcome, expected, label)
+        }
+    }
+    func testMatchedHelperSavesAnOpaqueAttachmentThroughProductionDelegate() async throws {
+        let folder = try temporaryDirectory()
+        let previous = (Preferences.downloadLocation, Preferences.downloadFolder)
+        Preferences.downloadLocation = .folder
+        Preferences.downloadFolder = folder.path
+        defer { Preferences.downloadLocation = previous.0; Preferences.downloadFolder = previous.1 }
+        let contents = """
+        <body><script>
+        function save() {
+            const link = document.createElement('a');
+            link.href = URL.createObjectURL(new Blob(['fixture-attachment']));
+            link.download = 'attachment.txt';
+            document.body.appendChild(link);
+            link.click();
+        }
+        addEventListener('message', event => { if (event.data === 'save-fixture') save(); });
+        save();
+        </script></body>
+        """
+        let helper = try XCTUnwrap(URL(string: "data:text/html;base64," + Data(contents.utf8).base64EncodedString()))
+        let gate = GoogleAttachmentDownloadGate(helperFingerprint: GoogleAttachmentDownloadGate.fingerprint(helper))
+        let controller = WebViewController(accountID: UUID(), dataStore: .nonPersistent(),
+                                           initialURL: URL(string: "about:blank"), attachmentDownloadGate: gate)
+        _ = controller.view
+        let web = try XCTUnwrap(controller.harnessWebView)
+        web.loadHTMLString("<html><body>Fixture</body></html>", baseURL: VMHarness.fixtureBaseURL)
+        for _ in 0..<80 {
+            if !web.isLoading, web.url?.host == "messages.google.com" { break }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        func armClick() async throws {
+            _ = try await web.evaluateJavaScript(
+                "window.webkit.messageHandlers.textemAttachmentClick.postMessage(null)",
+                in: nil, in: .defaultClient
+            )
+        }
+        try await armClick()
+        _ = try await web.callAsyncJavaScript("""
+            const frame = document.createElement('iframe');
+            frame.sandbox = 'allow-scripts allow-downloads';
+            frame.src = helper;
+            document.body.appendChild(frame);
+            """, arguments: ["helper": helper.absoluteString], in: nil, contentWorld: .page)
+        let saved = folder.appendingPathComponent("attachment.txt")
+        for _ in 0..<80 {
+            if (try? Data(contentsOf: saved)) == Data("fixture-attachment".utf8) { break }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        XCTAssertEqual(try? Data(contentsOf: saved), Data("fixture-attachment".utf8))
+        XCTAssertNotNil(try saved.resourceValues(forKeys: [.quarantinePropertiesKey]).quarantineProperties)
+        let saveAgain = "document.querySelector('iframe').contentWindow.postMessage('save-fixture', '*')"
+        _ = try await web.evaluateJavaScript("""
+            const untrusted = document.createElement('button');
+            untrusted.title = 'Download file attachment';
+            document.body.appendChild(untrusted);
+            untrusted.click();
+            """)
+        _ = try await web.evaluateJavaScript(saveAgain)
+        try await Task.sleep(for: .milliseconds(250))
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path).count, 1,
+                       "A page-script click cannot authorize another save")
+
+        try await armClick()
+        _ = try await web.evaluateJavaScript(saveAgain)
+        for _ in 0..<40 {
+            if try FileManager.default.contentsOfDirectory(atPath: folder.path).count == 2 { break }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        let files = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
+        XCTAssertEqual(files.count, 2)
+        for file in files {
+            XCTAssertEqual(try Data(contentsOf: file), Data("fixture-attachment".utf8))
+        }
+    }
+    #endif
 }

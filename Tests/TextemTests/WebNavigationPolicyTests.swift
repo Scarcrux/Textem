@@ -40,6 +40,36 @@ final class WebNavigationPolicyTests: XCTestCase {
             scheme: "http", host: "messages.google.com"))
     }
 
+    func testAttachmentHelperAuthorizesOnlyOneOpaqueBlobOnTheSameTrustedPage() throws {
+        let page = try XCTUnwrap(URL(string: "https://messages.google.com/web/conversations/test"))
+        let otherPage = try XCTUnwrap(URL(string: "https://messages.google.com/web/conversations/other"))
+        let helper = try XCTUnwrap(URL(string: "data:text/html,fixture"))
+        let blob = try XCTUnwrap(URL(string: "blob:null/11111111-2222-3333-4444-555555555555"))
+        let unrelatedFrame = try XCTUnwrap(URL(string: "about:blank"))
+        let now = ContinuousClock.now
+        var gate = GoogleAttachmentDownloadGate(helperFingerprint: GoogleAttachmentDownloadGate.fingerprint(helper))
+        XCTAssertFalse(gate.allowHelper(helper, page: page, fromMainMessages: false, intoChild: true, locked: false))
+        XCTAssertFalse(gate.allowHelper(helper, page: page, fromMainMessages: true, intoChild: false, locked: false))
+        XCTAssertFalse(gate.allowHelper(helper, page: page, fromMainMessages: true, intoChild: true, locked: true))
+        XCTAssertFalse(gate.allowHelper(URL(string: "data:text/html,changed")!, page: page, fromMainMessages: true, intoChild: true, locked: false))
+        XCTAssertTrue(gate.allowHelper(helper, page: page, fromMainMessages: true, intoChild: true, locked: false))
+        XCTAssertFalse(gate.consumeBlob(blob, frame: helper, page: page, fromOpaqueChild: true, locked: false, now: now))
+        gate.armClick(page: page, locked: false, now: now)
+        XCTAssertFalse(gate.consumeBlob(blob, frame: unrelatedFrame, page: page, fromOpaqueChild: true, locked: false, now: now))
+        XCTAssertFalse(gate.consumeBlob(blob, frame: helper, page: otherPage, fromOpaqueChild: true, locked: false, now: now))
+        XCTAssertFalse(gate.consumeBlob(blob, frame: helper, page: page, fromOpaqueChild: false, locked: false, now: now))
+        XCTAssertFalse(gate.consumeBlob(blob, frame: helper, page: page, fromOpaqueChild: true, locked: true, now: now))
+        XCTAssertTrue(gate.consumeBlob(blob, frame: helper, page: page, fromOpaqueChild: true, locked: false, now: now))
+        XCTAssertFalse(gate.consumeBlob(blob, frame: helper, page: page, fromOpaqueChild: true, locked: false, now: now))
+        gate.armClick(page: page, locked: false, now: now)
+        XCTAssertTrue(gate.consumeBlob(blob, frame: helper, page: page, fromOpaqueChild: true, locked: false, now: now))
+        gate.armClick(page: page, locked: false, now: now)
+        XCTAssertFalse(gate.consumeBlob(blob, frame: helper, page: page, fromOpaqueChild: true, locked: false, now: now.advanced(by: .seconds(31))))
+        gate.clear()
+        gate.armClick(page: page, locked: false, now: now)
+        XCTAssertFalse(gate.consumeBlob(blob, frame: helper, page: page, fromOpaqueChild: true, locked: false, now: now))
+    }
+
     private func topLevelAllowed(_ raw: String) -> Bool {
         guard let url = URL(string: raw) else { return false }
         return WebNavigationPolicy.isAllowedTopLevelURL(url)

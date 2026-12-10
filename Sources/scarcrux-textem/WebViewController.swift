@@ -63,6 +63,7 @@ final class WebViewController: NSViewController {
     // The account's isolated session store.
     private let dataStore: WKWebsiteDataStore
     private var activityTracker = ConversationActivityTracker()
+    private var attachmentDownloadGate: GoogleAttachmentDownloadGate
     private var lastDiagnosticAt: Date?
     private var lastDiagnosticUnread: Int?
     private var lastDiagnosticRows: Int?
@@ -106,10 +107,12 @@ final class WebViewController: NSViewController {
     private var dismissedPhoneOnlyConversation: String?
     private static let maxLoadRetries = 5
 
-    init(accountID: UUID, dataStore: WKWebsiteDataStore, initialURL: URL? = nil) {
+    init(accountID: UUID, dataStore: WKWebsiteDataStore, initialURL: URL? = nil,
+         attachmentDownloadGate: GoogleAttachmentDownloadGate = .init()) {
         self.initialURL = initialURL
         self.accountID = accountID
         self.dataStore = dataStore
+        self.attachmentDownloadGate = attachmentDownloadGate
         super.init(nibName: nil, bundle: nil)
     }
 
@@ -131,6 +134,14 @@ final class WebViewController: NSViewController {
             source: WebBridge.userScript,
             injectionTime: .atDocumentEnd,
             forMainFrameOnly: true
+        ))
+        controller.add(WeakScriptMessageHandler(self), contentWorld: .defaultClient,
+                       name: GoogleAttachmentDownloadGate.clickHandlerName)
+        controller.addUserScript(WKUserScript(
+            source: GoogleAttachmentDownloadGate.selectVerifiedHelperSource,
+            injectionTime: .atDocumentStart,
+            forMainFrameOnly: true,
+            in: .defaultClient
         ))
         #if DEBUG
         if ProcessInfo.processInfo.environment["TEXTEM_DOWNLOAD_TRACE"] == "1" {
@@ -765,6 +776,7 @@ final class WebViewController: NSViewController {
     }
 
     func prepareForAppLock() -> String? {
+        attachmentDownloadGate.revokeClick()
         let computed = Self.interruptedReplyNotice(
             active: activeReply != nil, dispatched: replyWasDispatched, queued: !replyQueue.isEmpty)
         let notice = HarnessPlant.dropInterruptNotice.isPlanted ? nil : computed
@@ -1216,7 +1228,6 @@ extension WebViewController: WKNavigationDelegate {
             decisionHandler(.cancel)
             return
         }
-
         // A download link (Download on a photo, an attachment) is saved, not
         // navigated to; only the Messages page itself may start one.
         if navigationAction.shouldPerformDownload {
@@ -1224,12 +1235,24 @@ extension WebViewController: WKNavigationDelegate {
             let allowed = DownloadController.allowsDownload(
                 url: url, sourceScheme: origin.protocol, sourceHost: origin.host,
                 locked: AppLock.shared.isLocked)
+                || attachmentDownloadGate.consumeBlob(url, frame: navigationAction.sourceFrame.request.url,
+                    page: webView.url, fromOpaqueChild: !navigationAction.sourceFrame.isMainFrame && origin.host.isEmpty,
+                    locked: AppLock.shared.isLocked)
             DownloadController.log.notice("Download navigation allowed=\(allowed, privacy: .public)")
             decisionHandler(allowed ? .download : .cancel)
             return
         }
 
         let isEmbeddedFrame = navigationAction.targetFrame?.isMainFrame == false
+        let source = navigationAction.sourceFrame
+        if attachmentDownloadGate.allowHelper(url, page: webView.url,
+            fromMainMessages: source.isMainFrame && WebNavigationPolicy.isAllowedBridgeOrigin(
+                scheme: source.securityOrigin.protocol, host: source.securityOrigin.host),
+            intoChild: isEmbeddedFrame, locked: AppLock.shared.isLocked) {
+            DownloadController.log.notice("Matched Google attachment helper")
+            decisionHandler(.allow)
+            return
+        }
         let isAllowed = isEmbeddedFrame
             ? WebNavigationPolicy.isAllowedEmbeddedURL(url)
             : Self.isAllowedNavigationURL(url)
@@ -1292,6 +1315,7 @@ extension WebViewController: WKNavigationDelegate {
     }
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+        attachmentDownloadGate.clear()
         bridgeReady = false
         presentConversationCode(nil)
     }
@@ -1347,6 +1371,7 @@ extension WebViewController: WKNavigationDelegate {
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        attachmentDownloadGate.clear()
         bridgeReady = false
         handleLoadFailure(NSError(
             domain: "Textem.WebKit",
@@ -1360,8 +1385,17 @@ extension WebViewController: WKScriptMessageHandler {
     func userContentController(_ userContentController: WKUserContentController,
                               didReceive message: WKScriptMessage) {
         guard !OfflineMode.enabled else { return }
-        guard message.webView === webView,
-              message.frameInfo.isMainFrame,
+        guard message.webView === webView else { return }
+
+        if message.name == GoogleAttachmentDownloadGate.clickHandlerName {
+            let origin = message.frameInfo.securityOrigin
+            guard message.frameInfo.isMainFrame,
+                  WebNavigationPolicy.isAllowedBridgeOrigin(scheme: origin.protocol, host: origin.host) else { return }
+            attachmentDownloadGate.armClick(page: webView.url, locked: AppLock.shared.isLocked)
+            return
+        }
+
+        guard message.frameInfo.isMainFrame,
               WebNavigationPolicy.isAllowedBridgeOrigin(
                 scheme: message.frameInfo.securityOrigin.protocol,
                 host: message.frameInfo.securityOrigin.host) else { return }
