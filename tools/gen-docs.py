@@ -15,7 +15,7 @@ OUT = pathlib.Path("docs/docs")
 GROUPS = [
     ("start", "Start here", ["install", "sign-in"]),
     ("everyday", "Everyday use", ["notifications", "codes", "downloads", "accounts-shortcuts"]),
-    ("yours", "Make it yours", ["privacy-offline"]),
+    ("yours", "Make it yours", ["settings", "privacy-offline"]),
     ("help", "Help", ["troubleshooting"]),
 ]
 
@@ -168,6 +168,31 @@ PAGES = {
 <p><strong>Window &gt; Always on Top</strong> keeps Textem above other windows.</p>"""),
     ],
     related=["notifications", "privacy-offline", "install"]),
+
+"settings": dict(
+    title="Settings at a glance",
+    lead="Every Textem setting in one place, with links to the guide that explains it.",
+    sections=[
+    ("Open Settings", """
+<p>Choose <strong>Textem &gt; Settings…</strong> (""" + k("⌘", ",") + """) or <strong>Settings…</strong> in the menu-bar icon's menu. Changes apply right away.</p>"""),
+    ("General", """
+<table class="keys"><thead><tr><th>Setting</th><th>What it does</th></tr></thead><tbody><tr><td><strong>Launch at login</strong></td><td>Opens Textem when you log in to your Mac.</td></tr><tr><td><strong>Start hidden</strong></td><td>Opens into the menu bar without a window.</td></tr><tr><td><strong>Menu bar only</strong></td><td>Hides the Dock icon; Textem stays in the menu bar.</td></tr><tr><td><strong>Quit when the window is closed</strong></td><td>Closing the window quits Textem instead of leaving it running.</td></tr></tbody></table><p>More: <a href="/docs/accounts-shortcuts/#menu-bar-and-background">Menu bar and background</a>.</p>"""),
+    ("Updates", """
+<table class="keys"><thead><tr><th>Setting</th><th>What it does</th></tr></thead><tbody><tr><td><strong>Automatically check for updates</strong></td><td>Checks once a day and asks before installing.</td></tr><tr><td><strong>Check for Updates…</strong></td><td>Checks now.</td></tr></tbody></table><p>More: <a href="/docs/install/#keep-it-up-to-date">Keep it up to date</a>.</p>"""),
+    ("Notifications", """
+<table class="keys"><thead><tr><th>Setting</th><th>What it does</th></tr></thead><tbody><tr><td><strong>Mute notifications</strong></td><td>Stops banners; the Dock badge still updates.</td></tr><tr><td><strong>Hide sender and message preview</strong></td><td>Banners say only “New message”.</td></tr><tr><td><strong>Sound</strong></td><td>Default, None, a built-in Mac sound, or your own.</td></tr><tr><td><strong>Choose Audio File…</strong></td><td>Adds your own sound, shorter than 30 seconds.</td></tr><tr><td><strong>Bounce the Dock icon</strong></td><td>Off, Once, or Until I open Textem, for messages that arrive while Textem is in the background.</td></tr></tbody></table><p>More: <a href="/docs/notifications/">Notifications and quick replies</a>.</p>"""),
+    ("Verification Codes", """
+<table class="keys"><thead><tr><th>Setting</th><th>What it does</th></tr></thead><tbody><tr><td><strong>Copy Code button in notifications</strong></td><td>Adds Copy Code to notifications for texts with a code.</td></tr><tr><td><strong>Copy codes automatically</strong></td><td>Copies each new code and clears it after a minute. Off by default.</td></tr><tr><td><strong>Global Copy Latest Code shortcut</strong></td><td>Copies a fresh code from any app. <strong>Change Shortcut…</strong> picks the keys.</td></tr><tr><td><strong>AutoFill verification codes (Experimental)</strong></td><td>Offers codes in Safari's AutoFill on macOS 15 or later. <strong>Delete Saved AutoFill Codes…</strong> clears them.</td></tr></tbody></table><p>More: <a href="/docs/codes/">Verification codes</a>.</p>"""),
+    ("App Lock", """
+<table class="keys"><thead><tr><th>Setting</th><th>What it does</th></tr></thead><tbody><tr><td><strong>Require Touch ID or your Mac password to open Textem</strong></td><td>Locks Textem at launch and when your Mac sleeps or locks.</td></tr><tr><td><strong>Lock immediately when I switch away</strong></td><td>Also locks when you leave, minimize or close the window.</td></tr><tr><td><strong>Lock after inactivity in Textem</strong></td><td>Never, 1, 5 or 15 minutes, or 1 hour.</td></tr></tbody></table><p>More: <a href="/docs/privacy-offline/#lock-the-textem-window">Lock the Textem window</a>.</p>"""),
+    ("Privacy", """
+<table class="keys"><thead><tr><th>Setting</th><th>What it does</th></tr></thead><tbody><tr><td><strong>Blur message previews</strong></td><td>Blurs previews and messages until you hover.</td></tr><tr><td><strong>Hide avatars</strong></td><td>Removes contact pictures.</td></tr></tbody></table><p>More: <a href="/docs/privacy-offline/#privacy-options">Privacy options</a>.</p>"""),
+    ("Downloads", """
+<table class="keys"><thead><tr><th>Setting</th><th>What it does</th></tr></thead><tbody><tr><td><strong>Save downloads to</strong></td><td>Downloads, Ask each time, or Other folder.</td></tr></tbody></table><p>More: <a href="/docs/downloads/">Save photos and attachments</a>.</p>"""),
+    ("Advanced", """
+<table class="keys"><thead><tr><th>Setting</th><th>What it does</th></tr></thead><tbody><tr><td><strong>Show phone companion tools</strong></td><td>Adds the Phone menu for the experimental Android companion. Needs Android developer tools.</td></tr></tbody></table>"""),
+    ],
+    related=["notifications", "codes", "privacy-offline"]),
 
 "privacy-offline": dict(
     title="Privacy options and Offline Mode",
