@@ -2,6 +2,7 @@
 """Generates the Textem user guides and public release history.
 
 Run from the repository root:  python3 -I tools/gen-docs.py
+(--check only compares; the pre-commit hook runs that.)
 Every UI name below must match the app (Sources/scarcrux-textem/MainMenu.swift,
 SettingsView.swift, StatusItemController.swift). Edit the content here, not the
 generated HTML.
@@ -426,14 +427,32 @@ def whats_new():
 """)
 
 
-if __name__ == "__main__":
-    OUT.mkdir(parents=True, exist_ok=True)
-    (OUT / "index.html").write_text(index(), encoding="utf-8")
+def outputs():
+    """Every generated file and its content."""
+    files = {OUT / "index.html": index()}
     for slug in PAGES:
-        (OUT / slug).mkdir(exist_ok=True)
-        (OUT / slug / "index.html").write_text(page(slug), encoding="utf-8")
-    news = OUT.parent / "whats-new"
-    news.mkdir(exist_ok=True)
-    (news / "index.html").write_text(whats_new(), encoding="utf-8")
-    pathlib.Path("CHANGELOG.md").write_text(changelog(whats_new()), encoding="utf-8")
-    print("wrote", 1 + len(PAGES), "guides, What’s New and CHANGELOG.md")
+        files[OUT / slug / "index.html"] = page(slug)
+    news = whats_new()
+    files[OUT.parent / "whats-new" / "index.html"] = news
+    files[pathlib.Path("CHANGELOG.md")] = changelog(news)
+    return files
+
+if __name__ == "__main__":
+    import sys
+    files = outputs()
+    if "--check" in sys.argv:
+        # Pre-commit: the committed pages must be exactly what this script
+        # produces, so a hand edit to the HTML (or a script edit without a
+        # regenerate) can't land and then be wiped by the next run.
+        stale = [str(path) for path, text in files.items()
+                 if not path.exists() or path.read_text(encoding="utf-8") != text]
+        if stale:
+            print("Generated docs are out of date with tools/gen-docs.py:")
+            print("\n".join("  " + name for name in stale))
+            print("Put the change in tools/gen-docs.py, run `python3 -I tools/gen-docs.py`, and stage the result.")
+            sys.exit(1)
+        sys.exit(0)
+    for path, text in files.items():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+    print("wrote", len(PAGES) + 1, "guides, What’s New and CHANGELOG.md")

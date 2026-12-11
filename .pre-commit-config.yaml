@@ -8,6 +8,16 @@ repos:
         entry: "commandem:managed:(start|end)"
         language: pygrep
         types: [text]
+      # The guides, What's New and CHANGELOG.md are generated; fail when they
+      # don't match tools/gen-docs.py (a hand edit, or a script edit without
+      # regenerating). Beta 8's What's New entry was once hand-edited and
+      # would have been wiped by the next run.
+      - id: generated-docs-in-sync
+        name: generated docs match tools/gen-docs.py
+        entry: python3 -I tools/gen-docs.py --check
+        language: system
+        pass_filenames: false
+        files: ^(tools/gen-docs\.py|docs/docs/|docs/whats-new/|CHANGELOG\.md)
       - id: swift-test
         name: swift test
         entry: xcrun --toolchain XcodeDefault swift test --jobs 4
