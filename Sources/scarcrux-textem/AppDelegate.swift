@@ -360,7 +360,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         }
 
         guard !appLock.isLocked else { return menu }
-        let copy = NSMenuItem(title: "Copy Latest Code", action: #selector(dockCopyCode), keyEquivalent: "")
+        // Name a fresh code (last 3 minutes) so it can be picked straight from
+        // the Dock; only reached while unlocked.
+        let fresh = windowController?.webViewController.freshObservedCode()
+        let copy = NSMenuItem(title: fresh.map { "Copy Code \($0)" } ?? "Copy Latest Code",
+                              action: #selector(dockCopyCode), keyEquivalent: "")
         copy.target = self
         menu.insertItem(copy, at: 1)
         let settings = NSMenuItem(title: "Settings…", action: #selector(showSettings(_:)), keyEquivalent: "")
