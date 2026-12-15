@@ -346,7 +346,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         compose.target = self
         menu.addItem(compose)
 
+        // Quick controls that reveal no message content, so they work while
+        // locked too (same policy as the menu-bar icon).
+        menu.addItem(.separator())
+        let mute = NSMenuItem(title: "Mute Notifications", action: #selector(dockToggleMute), keyEquivalent: "")
+        mute.target = self
+        mute.state = Preferences.notificationsMuted ? .on : .off
+        menu.addItem(mute)
+        if appLock.isEnabled && !appLock.isLocked {
+            let lock = NSMenuItem(title: "Lock Textem", action: #selector(lockTextem(_:)), keyEquivalent: "")
+            lock.target = self
+            menu.addItem(lock)
+        }
+
         guard !appLock.isLocked else { return menu }
+        let copy = NSMenuItem(title: "Copy Latest Code", action: #selector(dockCopyCode), keyEquivalent: "")
+        copy.target = self
+        menu.insertItem(copy, at: 1)
+        let settings = NSMenuItem(title: "Settings…", action: #selector(showSettings(_:)), keyEquivalent: "")
+        settings.target = self
+        menu.addItem(settings)
         let store = AccountStore.shared
         if store.accounts.count > 1 {
             menu.addItem(.separator())
@@ -365,6 +384,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         guard requireUnlocked() else { return }
         windowController?.webViewController.compose(nil)
         showMainWindow()
+    }
+
+    @objc private func dockToggleMute() {
+        Preferences.notificationsMuted.toggle()
+        NotificationCenter.default.post(name: Preferences.settingsChanged, object: nil)
+    }
+
+    @objc private func dockCopyCode() {
+        guard requireUnlocked() else { return }
+        windowController?.webViewController.copyLatestCode(nil)
     }
 
     @objc private func dockSwitch(_ sender: NSMenuItem) {
