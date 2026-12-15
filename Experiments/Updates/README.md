@@ -38,6 +38,14 @@ both archive and feed signatures. The staging script has no upload or publish
 step. Preserve the generated feed bytes; edits invalidate its signature.
 
 Publishing the archive and appcast is a separate manually approved release.
+
+**Where files go (from 1.0b9).** The archive is a GitHub Release asset, at
+`https://github.com/Scarcrux/Textem/releases/download/<tag>/Textem-<build>.zip`,
+where the tag comes from the version (`1.0b9` becomes `v1.0.0-beta.9`; see
+`release_url.py`). Only `appcast.xml` is copied to `docs/updates/`. Attach the
+ZIP to the release *before* publishing the appcast, or update checks will
+find a missing file. Old archives are no longer kept in `docs/`, so each
+release stops adding about 3 MB to the repository.
 Future updates must keep a monotonically increasing `CFBundleVersion`, the
 existing designated signing requirement, and the public update key. Never
 replace only the application executable or omit Sparkle's nested signed helpers.

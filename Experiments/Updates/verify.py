@@ -28,7 +28,6 @@ item = items[0]
 ns = '{http://www.andymatuschak.org/xml-namespaces/sparkle}'
 enclosure = item.find('enclosure')
 require(enclosure is not None, 'Missing update enclosure')
-require(enclosure.attrib['url'] == 'https://textem.scarcrux.com/updates/' + archive.name, 'Wrong download URL')
 require(int(enclosure.attrib['length']) == archive.stat().st_size, 'Archive byte length mismatch')
 signature = enclosure.attrib[ns + 'edSignature']
 require(len(base64.b64decode(signature, validate=True)) == 64, 'Invalid archive signature encoding')
@@ -37,6 +36,9 @@ with zipfile.ZipFile(archive) as bundle:
     info = plistlib.loads(bundle.read('Textem.app/Contents/Info.plist'))
 require(info['CFBundleIdentifier'] == 'com.scarcrux.textem', 'Wrong update bundle identity')
 require(version == info['CFBundleVersion'] == directory.name, 'Update version mismatch')
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+from release_url import download_prefix
+require(enclosure.attrib['url'] == download_prefix(info['CFBundleShortVersionString']) + archive.name, 'Wrong download URL (expected the GitHub Release asset)')
 require(info['SUFeedURL'] == 'https://textem.scarcrux.com/updates/appcast.xml', 'Wrong appcast URL')
 tool = root / '.build/artifacts/sparkle/Sparkle/bin/sign_update'
 result = subprocess.run([str(tool), '--account', 'textem-updates', '--verify', str(archive), signature], capture_output=True)
