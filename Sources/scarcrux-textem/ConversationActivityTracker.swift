@@ -14,6 +14,7 @@ struct ConversationSnapshot: Equatable {
 struct ConversationActivityTracker {
     private struct State {
         let fingerprint: String
+        let isUnread: Bool
     }
 
     private var previous: [String: State]?
@@ -33,8 +34,9 @@ struct ConversationActivityTracker {
         var uniqueRows: [ConversationSnapshot] = []
         var seen: Set<String> = []
         for row in rows {
-            current[row.id] = State(fingerprint: row.fingerprint)
-            if seen.insert(row.id).inserted { uniqueRows.append(row) }
+            guard seen.insert(row.id).inserted else { continue }
+            current[row.id] = State(fingerprint: row.fingerprint, isUnread: row.isUnread)
+            uniqueRows.append(row)
         }
         defer { previous = current }
 
@@ -53,8 +55,7 @@ struct ConversationActivityTracker {
         return uniqueRows.filter { row in
             guard row.isUnread else { return false }
             guard let old = previous[row.id] else { return true }
-            // Marking an existing message unread changes state but not content.
-            return row.fingerprint != old.fingerprint
+            return !old.isUnread || row.fingerprint != old.fingerprint
         }
     }
 }

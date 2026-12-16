@@ -49,9 +49,10 @@ final class ConversationActivityTrackerTests: XCTestCase {
         XCTAssertEqual(tracker.update([row(fingerprint: "second")]).map(\.fingerprint), ["second"])
     }
 
-    func testMarkingSameContentUnreadDoesNotNotify() {
+    func testIdenticalMessageNotifiesOnlyOnReadToUnreadTransition() {
         var tracker = ConversationActivityTracker()
         _ = tracker.update([row(fingerprint: "same", unread: false)])
+        XCTAssertEqual(tracker.update([row(fingerprint: "same")]), [row(fingerprint: "same")])
         XCTAssertEqual(tracker.update([row(fingerprint: "same", unread: true)]), [])
     }
 
