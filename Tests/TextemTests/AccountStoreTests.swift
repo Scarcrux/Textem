@@ -1,10 +1,44 @@
 import XCTest
+import WebKit
 @testable import scarcrux_textem
 
 @MainActor
 final class AccountStoreTests: XCTestCase {
     private func freshDefaults() -> UserDefaults {
         UserDefaults(suiteName: "test-\(UUID().uuidString)")!
+    }
+
+    func testFiveAccountLimit() {
+        let store = AccountStore(defaults: freshDefaults())
+        for index in 2...6 { store.addAccount(name: "Fixture \(index)") }
+        XCTAssertEqual(store.accounts.count, 5)
+        XCTAssertFalse(store.canAddAccounts)
+    }
+
+    func testSwitchKeepsOriginalPageInWindow() throws {
+        let first = Account(name: "First", storeIdentifier: nil)
+        let second = Account(name: "Second", storeIdentifier: UUID())
+        let controller = MainWindowController(account: first, storeForAccount: { _ in .nonPersistent() },
+                                              initialURL: URL(string: "about:blank"))
+        let original = controller.webViewController
+        controller.switchTo(second)
+        XCTAssertTrue(original.view.window === controller.window)
+        XCTAssertFalse(original.view.isHidden)
+        XCTAssertEqual(original.view.alphaValue, 0)
+        XCTAssertTrue(original.isBackgroundAccount)
+        XCTAssertFalse(controller.window!.makeFirstResponder(original.view))
+        var total = 0
+        controller.onUnreadCountChanged = { total = $0 }
+        original.onUnreadCountChanged?(2)
+        controller.webViewController.onUnreadCountChanged?(3)
+        XCTAssertEqual(total, 5)
+        controller.switchTo(first)
+        XCTAssertTrue(original === controller.webViewController)
+        XCTAssertEqual(original.view.alphaValue, 1)
+        XCTAssertFalse(original.isBackgroundAccount)
+        controller.discardPage(second.id)
+        XCTAssertEqual(total, 2)
+        original.onUnreadCountChanged?(0)
     }
 
     func testSeedsSingleDefaultAccount() {

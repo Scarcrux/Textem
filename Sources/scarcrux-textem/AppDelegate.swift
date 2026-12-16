@@ -460,7 +460,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     private func addAccount() {
         guard requireUnlocked() else { return }
         guard AccountStore.shared.canAddAccounts else {
-            presentInfo("Multiple accounts require macOS 14 or later.")
+            presentInfo(AccountStore.shared.accounts.count >= AccountStore.maximumAccounts
+                ? "Textem supports up to five accounts." : "Multiple accounts require macOS 14 or later.")
             return
         }
         let suggested = "Account \(AccountStore.shared.accounts.count + 1)"
@@ -497,7 +498,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         // store. Keep the account entry if deletion fails so the UI never claims
         // a local session was removed when it was not.
         _ = switchAccount(fallback.id)
+        windowController?.discardPage(current.id)
         store.remove(current.id) { [weak self] error in
+            self?.windowController?.syncAccounts()
             self?.statusItemController?.rebuild()
             if let error {
                 self?.presentInfo(

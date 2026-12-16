@@ -11,17 +11,22 @@ final class MainWindowController: NSWindowController {
     private let storeForAccount: (Account) -> WKWebsiteDataStore
     private(set) var offlineModel: OfflineLibraryModel?
     private(set) var webViewController: WebViewController
+    private let usesAccountStore: Bool
+    private let background = BackgroundAccountView()
+    private var pages: [UUID: WebViewController] = [:]
+    private var unread: [UUID: Int] = [:]
 
     // Persisted across account switches and applied to the active web VC.
     var onUnreadCountChanged: ((Int) -> Void)? {
         didSet {
-            webViewController.onUnreadCountChanged = onUnreadCountChanged
             if OfflineMode.enabled { clearUnreadIndicators() }
+            else if !unread.isEmpty { updateBadge() }
         }
     }
 
     init(account: Account? = nil, storeForAccount: @escaping (Account) -> WKWebsiteDataStore = { AccountStore.shared.dataStore(for: $0) },
          initialURL: URL? = nil, appLock: AppLock = .shared, offlineLibrary: @escaping (UUID) -> OfflineLibraryModel = { OfflineLibraryModel(accountID: $0) }) {
+        usesAccountStore = account == nil
         let account = account ?? AccountStore.shared.active
         self.displayedAccount = account; self.storeForAccount = storeForAccount
         self.appLock = appLock
@@ -47,27 +52,89 @@ final class MainWindowController: NSWindowController {
         window.setFrameAutosaveName("TextemMainWindow")
 
         super.init(window: window)
+        register(webViewController, id: account.id)
+        syncAccounts()
         presentContent(for: account)
         NotificationCenter.default.addObserver(self, selector: #selector(modeChanged), name: OfflineMode.changed, object: nil)
     }
 
-    // Swap the content web view for a different account's session.
+    private func register(_ page: WebViewController, id: UUID) {
+        pages[id] = page
+        page.onUnreadCountChanged = { [weak self] count in
+            guard let self, !OfflineMode.enabled else { return }
+            self.unread[id] = count
+            self.updateBadge()
+        }
+    }
+
+    private func updateBadge() {
+        let count = unread.values.reduce(0, +)
+        NSApp.dockTile.badgeLabel = count > 0 ? String(count) : nil
+        onUnreadCountChanged?(count)
+    }
+
+    func discardPage(_ id: UUID) {
+        guard let page = pages.removeValue(forKey: id) else { return }
+        page.onUnreadCountChanged = nil
+        if page.isViewLoaded { page.view.removeFromSuperview() }
+        page.teardown()
+        unread[id] = nil
+        updateBadge()
+    }
+
+    func syncAccounts() {
+        guard !OfflineMode.enabled else { return }
+        if usesAccountStore, #available(macOS 14, *), !DemoMode.isEnabled {
+            let others = AccountStore.shared.accounts.filter { $0.id != displayedAccount.id }
+                .prefix(AccountStore.maximumAccounts - 1)
+            let wanted = Set(others.map(\.id)).union([displayedAccount.id])
+            for id in pages.keys.filter({ !wanted.contains($0) }) { discardPage(id) }
+            for account in others where pages[account.id] == nil {
+                register(WebViewController(accountID: account.id, dataStore: storeForAccount(account),
+                                           initialURL: initialURL), id: account.id)
+            }
+        }
+        let active = webViewController.view
+        background.frame = active.bounds
+        background.autoresizingMask = [.width, .height]
+        active.addSubview(background, positioned: .below, relativeTo: nil)
+        for page in pages.values where page !== webViewController {
+            page.isBackgroundAccount = true
+            page.view.alphaValue = 0
+            page.view.frame = background.bounds
+            page.view.autoresizingMask = [.width, .height]
+            background.addSubview(page.view)
+        }
+    }
+
     func switchTo(_ account: Account) {
+        guard account.id != displayedAccount.id else { return }
+        window?.makeFirstResponder(nil)
+        background.removeFromSuperview()
         displayedAccount = account
-        let old = webViewController
-        let new = WebViewController(
+        let new = pages[account.id] ?? WebViewController(
             accountID: account.id,
             dataStore: storeForAccount(account), initialURL: initialURL)
-        new.onUnreadCountChanged = onUnreadCountChanged
+        if new.isViewLoaded {
+            new.view.removeFromSuperview()
+            new.view.alphaValue = 1
+        }
+        new.isBackgroundAccount = false
         webViewController = new
-        old.teardown()
+        register(new, id: account.id)
+        if OfflineMode.enabled || DemoMode.isEnabled {
+            for id in pages.keys.filter({ $0 != account.id }) { discardPage(id) }
+        }
         presentContent(for: account)
+        syncAccounts()
         if !appLock.isLocked { window?.title = OfflineMode.enabled ? "Textem — Offline Mode" : "Textem — \(account.name)" }
     }
 
     func refreshLockPresentation() {
         if appLock.isLocked {
-            if let notice = webViewController.prepareForAppLock() { interruptedReplyNotice = notice }
+            for page in pages.values {
+                if let notice = page.prepareForAppLock() { interruptedReplyNotice = notice }
+            }
             if let sheet = window?.attachedSheet { window?.endSheet(sheet) }
         }
         presentContent(for: displayedAccount)
@@ -124,12 +191,13 @@ final class MainWindowController: NSWindowController {
         onUnreadCountChanged?(0)
     }
     @objc private func modeChanged() {
-        let old = webViewController
         let account = displayedAccount
-        old.teardown()
+        background.removeFromSuperview()
+        for id in Array(pages.keys) { discardPage(id) }
         if OfflineMode.enabled { PhoneImageADBClient.shared.stop() }
         webViewController = WebViewController(accountID: account.id, dataStore: storeForAccount(account), initialURL: initialURL)
-        webViewController.onUnreadCountChanged = onUnreadCountChanged
+        register(webViewController, id: account.id)
+        syncAccounts()
         presentContent(for: account)
     }
     func showOfflineLibrary(pictures: Bool = false) {

@@ -7,6 +7,7 @@ import WebKit
 @MainActor
 final class AccountStore {
     static let shared = AccountStore()
+    static let maximumAccounts = 5
 
     private let defaults: UserDefaults
     private let accountsKey = "accounts.v1"
@@ -42,7 +43,7 @@ final class AccountStore {
 
     // macOS 14 is required for multiple named persistent stores.
     var canAddAccounts: Bool {
-        if #available(macOS 14.0, *) { return true }
+        if #available(macOS 14.0, *) { return accounts.count < Self.maximumAccounts }
         return false
     }
 
@@ -54,6 +55,7 @@ final class AccountStore {
 
     @discardableResult
     func addAccount(name: String) -> Account {
+        guard accounts.count < Self.maximumAccounts else { return active }
         let account = Account(name: name, storeIdentifier: UUID())
         accounts.append(account)
         persist()

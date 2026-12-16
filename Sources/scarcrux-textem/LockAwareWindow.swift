@@ -6,6 +6,11 @@ import AppKit
 // focus for anything inside the locked page so nothing can be typed into it.
 final class LockAwareWindow: NSWindow {
     override func makeFirstResponder(_ responder: NSResponder?) -> Bool {
+        var ancestor = responder as? NSView
+        while let view = ancestor {
+            if view is BackgroundAccountView { return false }
+            ancestor = view.superview
+        }
         if let view = responder as? NSView,
            let locked = contentViewController as? LockedContentController,
            view.isDescendant(of: locked.messagesView) {

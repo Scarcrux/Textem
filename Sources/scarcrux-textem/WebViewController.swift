@@ -58,6 +58,7 @@ final class WebViewController: NSViewController {
     private var lastReceivedCode: RecentVerificationCode?
     // Notified whenever the unread count changes (drives the menu-bar item).
     var onUnreadCountChanged: ((Int) -> Void)?
+    var isBackgroundAccount = false
     private let initialURL: URL?
     private let accountID: UUID
     // The account's isolated session store.
@@ -296,7 +297,6 @@ final class WebViewController: NSViewController {
         renderedRowsSinceLoad = max(renderedRowsSinceLoad, domRows)
         // Conversations on screen mean the page works: clear any stall notice.
         if domRows > 0, !errorView.isHidden, loadRetryTask == nil { errorView.isHidden = true }
-        NSApp.dockTile.badgeLabel = count > 0 ? String(count) : nil
         let events = activityTracker.update(rows)
         logSnapshotDiagnostics(rows: rows.count, unread: count,
                                changed: activityTracker.changedContentCount,
@@ -314,7 +314,7 @@ final class WebViewController: NSViewController {
         if let newest = ReceivedCodes.detect(in: activityTracker.changedRows).rows.first,
            let code = CodeDetector.detect(newest.row.snippet)?.code {
             lastReceivedCode = RecentVerificationCode(code: code, receivedAt: .now)
-            CodeAutoCopy.shared.received(code, enabled: Preferences.autoCopyCodes && !HarnessPlant.suppressAutoCopy.isPlanted,
+            CodeAutoCopy.shared.received(code, enabled: !isBackgroundAccount && Preferences.autoCopyCodes && !HarnessPlant.suppressAutoCopy.isPlanted,
                                          locked: AppLock.shared.isLocked)
         }
         if let attention = Preferences.dockBounce.request(newMessages: events.count, appActive: NSApp.isActive,
@@ -322,7 +322,7 @@ final class WebViewController: NSViewController {
             NSApp.requestUserAttention(attention)
         }
         let plan = ReceivedCodes.plan(events: events, changed: activityTracker.changedRows,
-                                      notify: Self.shouldNotify(appActive: NSApp.isActive, locked: AppLock.shared.isLocked,
+                                      notify: Self.shouldNotify(appActive: NSApp.isActive && !isBackgroundAccount, locked: AppLock.shared.isLocked,
                                                                        muted: Preferences.notificationsMuted),
                                       offerCopy: Preferences.copyCodeNotifications)
         for item in plan.store {
@@ -669,6 +669,10 @@ final class WebViewController: NSViewController {
         webView.evaluateJavaScript(script) { [weak self] result, error in
             Task { @MainActor in
                 guard let self, !AppLock.shared.isLocked, self.activeReply?.id == reply.id else { return }
+                guard !self.isBackgroundAccount else {
+                    self.finishReply(reply, ok: false, statusUnknown: false, reason: "conversation-changed")
+                    return
+                }
                 guard error == nil, let target = result as? [String: Any],
                       let route = target["route"] as? String, let url = URL(string: route),
                       url.scheme == "https", url.host == "messages.google.com",
@@ -1481,7 +1485,7 @@ extension WebViewController: WKUIDelegate {
                  for navigationAction: WKNavigationAction,
                  windowFeatures: WKWindowFeatures) -> WKWebView? {
         DownloadController.log.notice("New window requested; download flag=\(navigationAction.shouldPerformDownload, privacy: .public)")
-        guard !AppLock.shared.isLocked, !OfflineMode.enabled else { return nil }
+        guard !isBackgroundAccount, !AppLock.shared.isLocked, !OfflineMode.enabled else { return nil }
         guard let url = navigationAction.request.url,
               WebNavigationPolicy.isAllowedTopLevelURL(url) else {
             if let url = navigationAction.request.url { NSWorkspace.shared.open(url) }
