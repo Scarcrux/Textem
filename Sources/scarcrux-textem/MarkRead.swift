@@ -1,7 +1,7 @@
 enum MarkRead {
     static let script = #"""
     \#(ConversationDOM.helpers)
-    if (location.origin !== 'https://messages.google.com' || !location.pathname.startsWith('/web/')) return false;
+    if (location.origin !== 'https://messages.google.com' || !location.pathname.startsWith('/web/')) return 'origin';
     const rowForID = () => {
       const rows = Array.from(document.querySelectorAll('mws-conversation-list-item'))
         .filter(row => textemConversationID(row.querySelector('a[href]')) === conversationID);
@@ -10,7 +10,7 @@ enum MarkRead {
     const state = row => row?.getAttribute('data-e2e-is-unread') ??
       row?.querySelector('[data-e2e-is-unread]')?.getAttribute('data-e2e-is-unread');
     const row = rowForID();
-    if (!row) return false;
+    if (!row) return 'row_missing';
     if (state(row) === 'false') return true;
     const buttons = root => Array.from(root.querySelectorAll('button, [role="menuitem"]'))
       .filter(button => !button.disabled && button.getAttribute('aria-disabled') !== 'true' &&
@@ -23,24 +23,32 @@ enum MarkRead {
     if (actions.length === 0) {
       const triggers = buttons(row).filter(button => button.getAttribute('aria-haspopup') === 'menu' ||
         /^(more options|conversation options|more actions)$/i.test(label(button)));
-      if (triggers.length !== 1 || triggers[0].getAttribute('aria-expanded') === 'true') return false;
+      if (!triggers.length) return 'trigger_missing';
+      if (triggers.length !== 1) return 'trigger_ambiguous';
+      if (triggers[0].getAttribute('aria-expanded') === 'true') return 'already_open';
+      let linked = false;
       const trigger = triggers[0];
       trigger.click();
       for (let attempt = 0; attempt < 10; attempt++) {
-        if (rowForID() !== row || !row.contains(trigger) || window.__textemStopMarkRead) return false;
+        if (rowForID() !== row || !row.contains(trigger) || window.__textemStopMarkRead) return 'interrupted';
         const menu = document.getElementById(trigger.getAttribute('aria-controls') || '');
+        if (menu && trigger.getAttribute('aria-expanded') === 'true') linked = true;
         actions = readButtons(menu && trigger.getAttribute('aria-expanded') === 'true' ? menu : row);
         if (actions.length) break;
         await wait();
       }
       if (actions.length !== 1 && trigger.getAttribute('aria-expanded') === 'true') trigger.click();
+      if (!actions.length) return linked ? 'action_missing' : 'menu_unlinked';
     }
-    if (actions.length !== 1 || rowForID() !== row || window.__textemStopMarkRead) return false;
+    if (actions.length !== 1) return 'action_ambiguous';
+    if (rowForID() !== row || window.__textemStopMarkRead) return 'interrupted';
     actions[0].click();
     for (let attempt = 0; attempt < 25; attempt++) {
       if (state(rowForID()) === 'false') return true;
       await wait();
     }
-    return false;
+    const finalRow = rowForID();
+    if (!finalRow) return 'row_lost';
+    return state(finalRow) === 'true' ? 'still_unread' : 'state_unknown';
     """#
 }

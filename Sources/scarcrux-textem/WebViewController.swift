@@ -626,10 +626,26 @@ final class WebViewController: NSViewController {
     func markRead(_ conversationID: String) async -> Bool {
         guard isViewLoaded, bridgeReady, !OfflineMode.enabled, !AppLock.shared.isLocked,
               !DemoMode.isEnabled, activeReply == nil, let url = webView.url,
-              WebNavigationPolicy.isAllowedBridgeOrigin(scheme: url.scheme ?? "", host: url.host ?? "") else { return false }
+              WebNavigationPolicy.isAllowedBridgeOrigin(scheme: url.scheme ?? "", host: url.host ?? "") else {
+            NotificationDiagnostics.record("mark_read_page_unavailable")
+            return false
+        }
         let result = try? await webView.callAsyncJavaScript("window.__textemStopMarkRead = false;\n" + MarkRead.script,
             arguments: ["conversationID": conversationID], in: nil, contentWorld: .defaultClient)
-        return result as? Bool == true
+        if result as? Bool == true {
+            NotificationDiagnostics.record("mark_read_confirmed")
+            return true
+        }
+        // Only fixed diagnostic labels may cross from WebKit into the log.
+        switch result as? String {
+        case "origin", "row_missing", "trigger_missing", "trigger_ambiguous", "already_open",
+             "interrupted", "action_missing", "menu_unlinked", "action_ambiguous", "row_lost",
+             "still_unread", "state_unknown":
+            NotificationDiagnostics.record("mark_read_" + (result as? String ?? "unknown"))
+        default:
+            NotificationDiagnostics.record("mark_read_script_failed")
+        }
+        return false
     }
 
     func openConversation(_ conversationID: String?) {

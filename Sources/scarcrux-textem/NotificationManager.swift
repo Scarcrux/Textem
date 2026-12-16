@@ -319,9 +319,14 @@ extension NotificationManager: UNUserNotificationCenterDelegate {
             let deliveredAt = response.notification.date
             completionHandler()
             Task { @MainActor in
+                let event = action == Self.readActionID ? "mark_read" : "mute"
+                NotificationDiagnostics.record(event + "_received")
                 guard let accountID, let conversationID, !conversationID.isEmpty,
                       await self.unlockForNotificationAction(),
-                      AccountStore.shared.accounts.contains(where: { $0.id == accountID }) else { return }
+                      AccountStore.shared.accounts.contains(where: { $0.id == accountID }) else {
+                    NotificationDiagnostics.record(event + "_authorization_or_route_failed")
+                    return
+                }
                 if action == Self.muteActionID {
                     ConversationMute.shared.mute(accountID, conversationID)
                 } else if await self.onMarkRead?(accountID, conversationID) != true {

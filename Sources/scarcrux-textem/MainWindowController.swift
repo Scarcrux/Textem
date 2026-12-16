@@ -74,7 +74,10 @@ final class MainWindowController: NSWindowController {
     }
 
     func markRead(_ accountID: UUID, _ conversationID: String) async -> Bool {
-        guard !appLock.isLocked, !OfflineMode.enabled, let page = pages[accountID] else { return false }
+        guard !appLock.isLocked, !OfflineMode.enabled, let page = pages[accountID] else {
+            NotificationDiagnostics.record("mark_read_account_unavailable")
+            return false
+        }
         return await page.markRead(conversationID)
     }
 

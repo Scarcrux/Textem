@@ -36,6 +36,9 @@ import UserNotifications
           <button aria-haspopup="menu" onclick="this.setAttribute('aria-expanded','true');this.setAttribute('aria-controls','menu')">More options</button>
         </mws-conversation-list-item>
         <div role="menu" id="menu"><button role="menuitem" onclick="document.querySelectorAll('mws-conversation-list-item')[1].setAttribute('data-e2e-is-unread','false')">Mark as read</button></div>
+        <mws-conversation-list-item data-e2e-is-unread="true">
+          <a href="/web/conversations/C">Third</a>
+        </mws-conversation-list-item>
         </body>
         """, baseURL: URL(string: "https://messages.google.com/web/conversations"))
         for _ in 0..<100 {
@@ -45,6 +48,11 @@ import UserNotifications
         func mark(_ id: String) async throws -> Bool {
             try await web.callAsyncJavaScript(MarkRead.script, arguments: ["conversationID": id],
                                               in: nil, contentWorld: .defaultClient) as? Bool == true
+        }
+        for (id, reason) in [("missing", "row_missing"), ("C", "trigger_missing")] {
+            let result = try await web.callAsyncJavaScript(MarkRead.script, arguments: ["conversationID": id],
+                                                           in: nil, contentWorld: .defaultClient)
+            XCTAssertEqual(result as? String, reason)
         }
         let missing = try await mark("missing")
         XCTAssertFalse(missing)
