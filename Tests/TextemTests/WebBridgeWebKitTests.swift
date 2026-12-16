@@ -8,6 +8,7 @@ import XCTest
 final class WebBridgeWebKitTests: XCTestCase {
     private final class Collector: NSObject, WKScriptMessageHandler {
         var snapshot: [[String: Any]] = []
+        var fallback = false
         var ready: XCTestExpectation?
         var phoneReady: XCTestExpectation?
         var phoneState: [String: Any] = [:]
@@ -19,6 +20,7 @@ final class WebBridgeWebKitTests: XCTestCase {
             }
             guard body["type"] as? String == "snapshot" else { return }
             snapshot = body["rows"] as? [[String: Any]] ?? []
+            fallback = body["selectorFallback"] as? Bool == true
             ready?.fulfill()
             ready = nil
         }
@@ -102,5 +104,29 @@ final class WebBridgeWebKitTests: XCTestCase {
         """)
         await fulfillment(of: [changed], timeout: 5)
         XCTAssertEqual(tracker.update(rows(collector.snapshot)).map(\.id), ["A"])
+        XCTAssertFalse(collector.fallback)
+        let fallback = expectation(description: "English aria fallback")
+        collector.ready = fallback
+        _ = try await web.evaluateJavaScript("""
+        document.querySelector('a').removeAttribute('data-e2e-is-unread');
+        document.querySelector('a').setAttribute('aria-label', 'Unread fixture');
+        true;
+        """)
+        await fulfillment(of: [fallback], timeout: 5)
+        XCTAssertTrue(collector.fallback)
+    }
+
+    func testPersistentUnreadableLayoutShowsWarningUntilRecovery() async throws {
+        let page = WebViewController(accountID: UUID(), dataStore: .nonPersistent(), initialURL: URL(string: "about:blank"))
+        let warning = try XCTUnwrap(page.view.subviews.compactMap { $0 as? NSTextField }
+            .first { $0.stringValue.contains("page layout") })
+        try await Task.sleep(for: .milliseconds(200))
+        page.updateLayoutWarning(unreadable: true, delay: .milliseconds(50))
+        XCTAssertTrue(warning.isHidden)
+        page.updateLayoutWarning(unreadable: true)
+        try await Task.sleep(for: .milliseconds(120))
+        XCTAssertFalse(warning.isHidden)
+        page.updateLayoutWarning(unreadable: false)
+        XCTAssertTrue(warning.isHidden)
     }
 }

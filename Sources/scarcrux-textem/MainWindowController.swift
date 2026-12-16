@@ -145,6 +145,7 @@ final class MainWindowController: NSWindowController {
     }
 
     private func presentContent(for account: Account) {
+        for page in pages.values { page.monitorLockedHeartbeat(locked: appLock.isLocked) }
         let frameBeforeSwap = appLock.isEnabled ? window?.frame : nil
         defer {
             if let frameBeforeSwap, window?.frame != frameBeforeSwap {

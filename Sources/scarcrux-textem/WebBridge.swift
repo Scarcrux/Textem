@@ -53,6 +53,7 @@ enum WebBridge {
         return '';
       }
 
+      var selectorFallback = false;
       function isUnread(el) {
         if (el.getAttribute('data-e2e-is-unread') === 'true') return true;
         if (el.querySelector('[data-e2e-is-unread="true"]')) return true;
@@ -61,16 +62,21 @@ enum WebBridge {
           var labelled = el.querySelector('[aria-label]');
           if (labelled) al = labelled.getAttribute('aria-label') || '';
         }
-        return lower(al).indexOf('unread') !== -1;
+        var unread = lower(al).indexOf('unread') !== -1;
+        if (unread && !el.hasAttribute('data-e2e-is-unread') &&
+            !el.querySelector('[data-e2e-is-unread]')) selectorFallback = true;
+        return unread;
       }
 
       function snapshot() {
+        selectorFallback = false;
         var items = document.querySelectorAll('mws-conversation-list-item');
         var rows = [];
         for (var i = 0; i < items.length; i++) {
           var el = items[i];
           var idLink = el.querySelector('a[href]');
           var id = textemConversationID(idLink);
+          var unread = isUnread(el);
           // Rows without a stable id cannot safely support notification actions.
           if (!id) continue;
 
@@ -80,6 +86,7 @@ enum WebBridge {
           var sender = nameEl ? clean(nameEl.textContent) : '';
           if (!sender) {
             var label = el.getAttribute('aria-label') || '';
+            if (label && !idLink.hasAttribute('data-e2e-conversation')) selectorFallback = true;
             sender = clean(label.replace(/unread.*/i, '').replace(/[,.].*$/, ''));
           }
 
@@ -90,7 +97,7 @@ enum WebBridge {
             sender: sender,
             snippet: snippet,
             fingerprint: sender + '|' + snippet,
-            unread: isUnread(el)
+            unread: unread
           });
         }
         return rows;
@@ -132,13 +139,14 @@ enum WebBridge {
 
       function report(force) {
         var rows = snapshot();
-        var serialized = JSON.stringify(rows);
+        var domRows = document.querySelectorAll('mws-conversation-list-item').length;
+        var serialized = JSON.stringify([rows, domRows, selectorFallback]);
         if (force || serialized !== lastSerialized) {
           lastSerialized = serialized;
           var unread = 0;
           for (var i = 0; i < rows.length; i++) if (rows[i].unread) unread++;
           post({ type: 'snapshot', count: unread, rows: rows,
-            domRows: document.querySelectorAll('mws-conversation-list-item').length });
+            domRows: domRows, selectorFallback: selectorFallback });
         }
         reportPhoneOnly(force);
         var codeContext = textemCodeContext();

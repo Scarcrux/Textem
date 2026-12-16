@@ -74,6 +74,11 @@ final class WebViewController: NSViewController {
     private var renderedRowsSinceLoad = 0
     private var stallReloads = 0
     private var stallCheck: Task<Void, Never>?
+    private var layoutTask: Task<Void, Never>?
+    private var heartbeatTask: Task<Void, Never>?
+    private var fallbackActive = false
+    private let layoutWarning = NSTextField(wrappingLabelWithString:
+        "Textem can’t read the Google Messages page layout. Notifications may not work. Reload or update Textem.")
     // Find-in-page overlay (⌘F).
     private var codeBar: ConversationCodeBar?
     private var codeBarTopConstraints: (ordinary: NSLayoutConstraint, prompted: NSLayoutConstraint)?
@@ -236,6 +241,19 @@ final class WebViewController: NSViewController {
             errorView.bottomAnchor.constraint(equalTo: container.bottomAnchor),
         ])
 
+        layoutWarning.translatesAutoresizingMaskIntoConstraints = false
+        layoutWarning.drawsBackground = true
+        layoutWarning.backgroundColor = .windowBackgroundColor
+        layoutWarning.textColor = .labelColor
+        layoutWarning.alignment = .center
+        layoutWarning.isHidden = true
+        container.addSubview(layoutWarning)
+        NSLayoutConstraint.activate([
+            layoutWarning.topAnchor.constraint(equalTo: webView.topAnchor),
+            layoutWarning.leadingAnchor.constraint(equalTo: webView.leadingAnchor),
+            layoutWarning.trailingAnchor.constraint(equalTo: webView.trailingAnchor),
+            layoutWarning.heightAnchor.constraint(greaterThanOrEqualToConstant: 36)
+        ])
         self.view = container
     }
 
@@ -293,7 +311,36 @@ final class WebViewController: NSViewController {
         ])
     }
 
+    func monitorLockedHeartbeat(locked: Bool) {
+        heartbeatTask?.cancel()
+        heartbeatTask = nil
+        guard locked, !OfflineMode.enabled else { return }
+        heartbeatTask = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(600)) } catch { return }
+            guard self != nil, !Task.isCancelled, !OfflineMode.enabled else { return }
+            NotificationDiagnostics.record("locked_snapshot_missing")
+        }
+    }
+
+    func updateLayoutWarning(unreadable: Bool, delay: Duration = .seconds(60)) {
+        guard unreadable else {
+            layoutTask?.cancel()
+            layoutTask = nil
+            layoutWarning.isHidden = true
+            return
+        }
+        guard layoutTask == nil else { return }
+        layoutTask = Task { [weak self] in
+            do { try await Task.sleep(for: delay) } catch { return }
+            guard let self, !Task.isCancelled, !OfflineMode.enabled else { return }
+            self.layoutWarning.isHidden = false
+            NotificationDiagnostics.record("page_layout_unreadable")
+        }
+    }
+
     private func handleSnapshot(_ count: Int, rows: [ConversationSnapshot], domRows: Int) {
+        monitorLockedHeartbeat(locked: AppLock.shared.isLocked)
+        updateLayoutWarning(unreadable: domRows > 0 && rows.isEmpty)
         renderedRowsSinceLoad = max(renderedRowsSinceLoad, domRows)
         // Conversations on screen mean the page works: clear any stall notice.
         if domRows > 0, !errorView.isHidden, loadRetryTask == nil { errorView.isHidden = true }
@@ -806,6 +853,9 @@ final class WebViewController: NSViewController {
     // Detach the web view before this controller is replaced (account switch)
     // so it stops loading, drops the bridge handler, and can deallocate.
     func teardown() {
+        monitorLockedHeartbeat(locked: false)
+        updateLayoutWarning(unreadable: false)
+        stallCheck?.cancel()
         presentConversationCode(nil)
         phoneConversationModel?.cancel(); phoneConversationModel = nil
         bridgeReady = false
@@ -1323,6 +1373,8 @@ extension WebViewController: WKNavigationDelegate {
     }
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+        updateLayoutWarning(unreadable: false)
+        fallbackActive = false
         attachmentDownloadGate.clear()
         bridgeReady = false
         presentConversationCode(nil)
@@ -1418,6 +1470,9 @@ extension WebViewController: WKScriptMessageHandler {
             }
         #endif
         case "snapshot":
+            let fallback = body["selectorFallback"] as? Bool == true
+            if fallback && !fallbackActive { NotificationDiagnostics.record("selector_fallback") }
+            fallbackActive = fallback
             let count = (body["count"] as? Int) ?? (body["count"] as? NSNumber)?.intValue ?? 0
             let rows = (body["rows"] as? [[String: Any]] ?? []).compactMap { row -> ConversationSnapshot? in
                 guard let id = row["id"] as? String, !id.isEmpty,
