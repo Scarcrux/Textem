@@ -98,6 +98,11 @@ struct SettingsView: View {
 
             Section {
                 Toggle("Mute notifications", isOn: notifying($notificationsMuted))
+                Button("Open Notification Settings…") {
+                    if let url = URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=com.scarcrux.textem") {
+                        NSWorkspace.shared.open(url)
+                    }
+                }
                 Toggle("Hide sender and message preview", isOn: notifying($hideNotificationPreview))
                 Picker("Sound", selection: Binding(
                     get: { notificationSound },

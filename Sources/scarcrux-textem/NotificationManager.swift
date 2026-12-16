@@ -13,6 +13,9 @@ final class NotificationManager: NSObject {
     nonisolated private static let codeCategoryID = "textem.code"
     nonisolated private static let redactedKey = "textemRedactedForAppLock"
     nonisolated private static let replyActionID = "textem.reply"
+    nonisolated private static let readActionID = "textem.mark-read"
+    nonisolated private static let muteActionID = "textem.mute-hour"
+    var onMarkRead: ((UUID, String) async -> Bool)?
     nonisolated private static let copyCodeActionID = "textem.copy-code"
     // A code is offered for as long as AutoFill would offer it.
     static let codeLifetime: TimeInterval = 180
@@ -39,6 +42,12 @@ final class NotificationManager: NSObject {
         let center = UNUserNotificationCenter.current()
         center.delegate = self
 
+        center.setNotificationCategories(Self.categories())
+    }
+
+    static func categories() -> Set<UNNotificationCategory> {
+        let read = UNNotificationAction(identifier: readActionID, title: "Mark as Read", options: [])
+        let mute = UNNotificationAction(identifier: muteActionID, title: "Mute for 1 Hour", options: [])
         let reply = UNTextInputNotificationAction(
             identifier: Self.replyActionID,
             title: "Reply",
@@ -47,14 +56,14 @@ final class NotificationManager: NSObject {
             textInputPlaceholder: "Reply…"
         )
         let copy = UNNotificationAction(identifier: Self.copyCodeActionID, title: "Copy Code", options: [])
-        center.setNotificationCategories([
-            UNNotificationCategory(identifier: Self.messageCategoryID, actions: [reply],
+        return [
+            UNNotificationCategory(identifier: Self.messageCategoryID, actions: [reply, read, mute],
                                    intentIdentifiers: [], options: []),
-            UNNotificationCategory(identifier: Self.messageWithCodeCategoryID, actions: [copy, reply],
+            UNNotificationCategory(identifier: Self.messageWithCodeCategoryID, actions: [copy, reply, read, mute],
                                    intentIdentifiers: [], options: []),
-            UNNotificationCategory(identifier: Self.codeCategoryID, actions: [copy],
+            UNNotificationCategory(identifier: Self.codeCategoryID, actions: [copy, mute],
                                    intentIdentifiers: [], options: []),
-        ])
+        ]
     }
 
     func requestAuthorization() {
@@ -129,6 +138,7 @@ final class NotificationManager: NSObject {
 
     func notifyNewMessage(sender: String, snippet: String,
                           accountID: UUID, conversationID: String, code: String? = nil) {
+        guard !ConversationMute.shared.contains(accountID, conversationID) else { return }
         let content = UNMutableNotificationContent()
         content.sound = NotificationSoundChoice.sound(for: Preferences.notificationSound)
         content.categoryIdentifier = code == nil ? Self.messageCategoryID : Self.messageWithCodeCategoryID
@@ -151,6 +161,7 @@ final class NotificationManager: NSObject {
     // For a code that arrived in a thread already shown as read (e.g. the open
     // conversation), which produces no new-message notification of its own.
     func notifyCode(_ code: String, sender: String, accountID: UUID, conversationID: String) {
+        guard !ConversationMute.shared.contains(accountID, conversationID) else { return }
         let content = UNMutableNotificationContent()
         content.sound = NotificationSoundChoice.sound(for: Preferences.notificationSound)
         content.categoryIdentifier = Self.codeCategoryID
@@ -303,6 +314,29 @@ extension NotificationManager: UNUserNotificationCenterDelegate {
         withCompletionHandler completionHandler: @escaping () -> Void
     ) {
         let (accountID, conversationID) = Self.route(from: response)
+        let action = response.actionIdentifier
+        if action == Self.readActionID || action == Self.muteActionID {
+            let deliveredAt = response.notification.date
+            completionHandler()
+            Task { @MainActor in
+                guard let accountID, let conversationID, !conversationID.isEmpty,
+                      await self.unlockForNotificationAction(),
+                      AccountStore.shared.accounts.contains(where: { $0.id == accountID }) else { return }
+                if action == Self.muteActionID {
+                    ConversationMute.shared.mute(accountID, conversationID)
+                } else if await self.onMarkRead?(accountID, conversationID) != true {
+                    self.notifyInfo("Couldn’t confirm Mark as Read. Open the conversation in Textem to check.")
+                    return
+                }
+                let thread = "\(accountID.uuidString):\(conversationID)"
+                let notifications = UNUserNotificationCenter.current()
+                let delivered = await notifications.deliveredNotifications()
+                notifications.removeDeliveredNotifications(withIdentifiers: delivered.compactMap {
+                    $0.date <= deliveredAt && $0.request.content.threadIdentifier == thread ? $0.request.identifier : nil
+                })
+            }
+            return
+        }
         if response.actionIdentifier == Self.copyCodeActionID {
             let id = response.notification.request.identifier
             completionHandler()

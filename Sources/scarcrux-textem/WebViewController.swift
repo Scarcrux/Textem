@@ -364,7 +364,8 @@ final class WebViewController: NSViewController {
             CodeAutoCopy.shared.received(code, enabled: !isBackgroundAccount && Preferences.autoCopyCodes && !HarnessPlant.suppressAutoCopy.isPlanted,
                                          locked: AppLock.shared.isLocked)
         }
-        if let attention = Preferences.dockBounce.request(newMessages: events.count, appActive: NSApp.isActive,
+        let audibleEvents = events.filter { !ConversationMute.shared.contains(accountID, $0.id) }
+        if let attention = Preferences.dockBounce.request(newMessages: audibleEvents.count, appActive: NSApp.isActive,
                                                           menuBarOnly: Preferences.menuBarOnly) {
             NSApp.requestUserAttention(attention)
         }
@@ -622,6 +623,15 @@ final class WebViewController: NSViewController {
         processNextReplyIfReady()
     }
 
+    func markRead(_ conversationID: String) async -> Bool {
+        guard isViewLoaded, bridgeReady, !OfflineMode.enabled, !AppLock.shared.isLocked,
+              !DemoMode.isEnabled, activeReply == nil, let url = webView.url,
+              WebNavigationPolicy.isAllowedBridgeOrigin(scheme: url.scheme ?? "", host: url.host ?? "") else { return false }
+        let result = try? await webView.callAsyncJavaScript("window.__textemStopMarkRead = false;\n" + MarkRead.script,
+            arguments: ["conversationID": conversationID], in: nil, contentWorld: .defaultClient)
+        return result as? Bool == true
+    }
+
     func openConversation(_ conversationID: String?) {
         guard !AppLock.shared.isLocked || HarnessPlant.openWhileLocked.isPlanted, !OfflineMode.enabled else { return }
         guard let conversationID, !conversationID.isEmpty else { return }
@@ -829,6 +839,9 @@ final class WebViewController: NSViewController {
     }
 
     func prepareForAppLock() -> String? {
+        if isViewLoaded {
+            webView.evaluateJavaScript("window.__textemStopMarkRead = true", in: nil, in: .defaultClient, completionHandler: nil)
+        }
         if isViewLoaded { webView.evaluateJavaScript(ReplyAutomation.cancel, completionHandler: nil) }
         attachmentDownloadGate.revokeClick()
         let computed = Self.interruptedReplyNotice(

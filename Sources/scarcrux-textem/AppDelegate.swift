@@ -92,6 +92,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
 
         // Native notifications: click focuses the window; inline reply routes
         // to the active account's web view.
+        NotificationManager.shared.onMarkRead = { [weak self] accountID, conversationID in
+            await self?.windowController?.markRead(accountID, conversationID) ?? false
+        }
         NotificationManager.shared.configure(
             onOpen: { [weak self] accountID, conversationID in
                 self?.openNotification(accountID: accountID, conversationID: conversationID)

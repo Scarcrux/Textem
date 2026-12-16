@@ -73,6 +73,11 @@ final class MainWindowController: NSWindowController {
         onUnreadCountChanged?(count)
     }
 
+    func markRead(_ accountID: UUID, _ conversationID: String) async -> Bool {
+        guard !appLock.isLocked, !OfflineMode.enabled, let page = pages[accountID] else { return false }
+        return await page.markRead(conversationID)
+    }
+
     func discardPage(_ id: UUID) {
         guard let page = pages.removeValue(forKey: id) else { return }
         page.onUnreadCountChanged = nil
