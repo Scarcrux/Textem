@@ -16,7 +16,7 @@ struct ConversationCodePrompt: Equatable {
             currentURL.query == nil, currentURL.fragment == nil,
             payload["url"] as? String == currentURL.absoluteString,
             let messages = payload["messages"] as? [[String: Any]], messages.count <= 12 else { return nil }
-        for item in messages {
+        for item in messages.prefix(1) {
             guard let text = item["text"] as? String, text.utf8.count <= 4_096,
                   let index = item["index"] as? Int, (0..<1_000_000).contains(index),
                   let code = WebViewController.firstCode(in: [text]) else { continue }
@@ -92,6 +92,9 @@ struct ConversationCodePrompt: Equatable {
           }
           entries.push({text:text, index:i, timeMS:timeMS || 0});
         }
+        // Only the latest incoming message can offer Copy Code; an older code
+        // is stale once a newer text arrives (your own replies don't count).
+        break;
       }
       return { url: location.href, messages: entries };
     }

@@ -12,8 +12,12 @@ final class ConversationCodePromptTests: XCTestCase {
                 ["index": $0.offset, "text": $0.element, "timeMS": 1_700_000_000_000] as [String: Any]
             }]
         }
+        // A newer text without a code hides an older code.
+        XCTAssertNil(ConversationCodePrompt(payload: payload([
+            "Order 903628 shipped", "Your verification code is 4312",
+        ]), currentURL: current))
         let candidate = ConversationCodePrompt(payload: payload([
-            "Order 903628 shipped", "Your verification code is 4312", "Your verification code is 3854",
+            "Your verification code is 4312", "Your verification code is 3854",
         ]), currentURL: current)
         XCTAssertEqual(candidate?.code, "4312")
         XCTAssertEqual(candidate?.receivedAt, Date(timeIntervalSince1970: 1_700_000_000))
