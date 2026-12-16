@@ -32,6 +32,19 @@ final class AppLockTests: XCTestCase {
         XCTAssertTrue(relaunched.isEnabled)
     }
 
+    func testShortcutAuthorizationLeavesTheWindowLocked() async throws {
+        let (defaults, suite) = try isolatedDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(true, forKey: "requireAppUnlock")
+        for allowed in [true, false] {
+            let lock = AppLock(defaults: defaults, authenticate: { _, _, _ in allowed })
+            lock.onLockChanged = { XCTFail("The shortcut must never uncover the window") }
+            let result = await lock.authorizeCodeCopy()
+            XCTAssertEqual(result, allowed)
+            XCTAssertTrue(lock.isLocked)
+        }
+    }
+
     func testSleepInvalidatesAnUnlockAlreadyInFlight() async throws {
         let (defaults, suite) = try isolatedDefaults()
         defer { defaults.removePersistentDomain(forName: suite) }

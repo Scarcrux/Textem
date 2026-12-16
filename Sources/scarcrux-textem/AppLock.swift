@@ -152,6 +152,11 @@ final class AppLock: ObservableObject {
         await unlock(using: .deviceOwnerAuthenticationWithBiometrics)
     }
 
+    func authorizeCodeCopy() async -> Bool {
+        guard isLocked else { return true }
+        return await verify("Copy the latest verification code from Textem.")
+    }
+
     func authorizeAction(asking requestUnlock: () async -> Bool) async -> Bool {
         if !isLocked { return true }
         guard await requestUnlock() else { return false }
