@@ -197,7 +197,11 @@ final class NotificationManager: NSObject {
     // The notification's Reply action and click. The VM harness calls these
     // directly, so it exercises the same unlock gate as a real notification.
     func performReply(_ text: String, accountID: UUID?, conversationID: String?) async {
-        guard await unlockForNotificationAction() else { return }
+        NotificationDiagnostics.record("reply_received")
+        guard await unlockForNotificationAction() else {
+            NotificationDiagnostics.record("reply_authorization_cancelled")
+            return
+        }
         onReply?(text, accountID, conversationID)
     }
 

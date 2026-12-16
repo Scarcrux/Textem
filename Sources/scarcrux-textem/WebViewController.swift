@@ -571,6 +571,7 @@ final class WebViewController: NSViewController {
         }
         replyQueue.append(PendingReply(
             id: UUID(), text: text, conversationID: conversationID))
+        NotificationDiagnostics.record("reply_queued")
         processNextReplyIfReady()
     }
 
@@ -625,6 +626,7 @@ final class WebViewController: NSViewController {
         guard !AppLock.shared.isLocked, bridgeReady, activeReply == nil, !replyQueue.isEmpty else { return }
         let reply = replyQueue.removeFirst()
         activeReply = reply
+        NotificationDiagnostics.record("reply_started")
         #if DEBUG
         VMHarness.record("reply-started", ["conversation": reply.conversationID])
         #endif
@@ -780,6 +782,7 @@ final class WebViewController: NSViewController {
         attachmentDownloadGate.revokeClick()
         let computed = Self.interruptedReplyNotice(
             active: activeReply != nil, dispatched: replyWasDispatched, queued: !replyQueue.isEmpty)
+        if computed != nil { NotificationDiagnostics.record("reply_interrupted") }
         let notice = HarnessPlant.dropInterruptNotice.isPlanted ? nil : computed
         presentConversationCode(nil)
         pendingOpenConversationID = nil
