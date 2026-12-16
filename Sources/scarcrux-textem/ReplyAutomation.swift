@@ -28,6 +28,8 @@ enum ReplyAutomation {
             selectMilliseconds: 10_000, sendMilliseconds: 4_000, confirmMilliseconds: 5_000)
     }
 
+    static let cancel = "window.__textemCancelReply?.();"
+
     static func script(requestID: String, text: String, conversationID: String,
                        handlerName: String = WebBridge.handlerName,
                        timeouts: Timeouts = .production) -> String? {
@@ -41,6 +43,21 @@ enum ReplyAutomation {
         // immediately could type into the previously open thread.
         return """
         (function(requestId, reply, convId) {
+          window.__textemCancelReply?.();
+          var timer, injected;
+          function retry(callback) {
+            timer = setTimeout(callback, 100);
+          }
+          window.__textemCancelReply = function() {
+            clearTimeout(timer);
+            delete window.__textemReplySendTarget;
+            delete window.__textemCancelReply;
+            if (!injected || !injected.isConnected || route(location.href) !== targetRoute ||
+                valueOf(injected) !== reply) return;
+            if ('value' in injected) injected.value = '';
+            else injected.textContent = '';
+            injected.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'deleteContentBackward' }));
+          };
           \(ConversationDOM.helpers)
           function post(o) {
             o.type = o.type || 'replyResult'; o.requestId = requestId;
@@ -80,7 +97,7 @@ enum ReplyAutomation {
           (function waitForTarget() {
             if (route(location.href) !== targetRoute) {
               if (Date.now() - started > \(timeouts.selectMilliseconds)) { fail('conversation-not-selected'); return; }
-              setTimeout(waitForTarget, 100); return;
+              retry(waitForTarget); return;
             }
 
             var boxes = Array.from(document.querySelectorAll(
@@ -90,7 +107,7 @@ enum ReplyAutomation {
             var box = boxes.length === 1 ? boxes[0] : null;
             if (!box) {
               if (Date.now() - started > \(timeouts.selectMilliseconds)) { fail('composer-not-found'); return; }
-              setTimeout(waitForTarget, 100); return;
+              retry(waitForTarget); return;
             }
 
             box.focus();
@@ -103,6 +120,7 @@ enum ReplyAutomation {
             } else {
               box.textContent = reply;
             }
+            injected = box;
             box.dispatchEvent(new InputEvent('input', {
               bubbles: true, inputType: 'insertText', data: reply
             }));
@@ -113,7 +131,7 @@ enum ReplyAutomation {
               if (!available(box)) { fail('composer-changed'); return; }
               if (valueOf(box) !== reply) {
                 if (Date.now() - sendStarted > \(timeouts.sendMilliseconds)) { fail('composer-rejected-text'); return; }
-                setTimeout(waitForSend, 100); return;
+                retry(waitForSend); return;
               }
               var compose = box.closest('mws-message-compose');
               var buttons = compose ? Array.from(compose.querySelectorAll(
@@ -123,7 +141,7 @@ enum ReplyAutomation {
               var send = buttons.length === 1 ? buttons[0] : null;
               if (!send || !available(send)) {
                 if (Date.now() - sendStarted > \(timeouts.sendMilliseconds)) { fail('send-button-unavailable'); return; }
-                setTimeout(waitForSend, 100); return;
+                retry(waitForSend); return;
               }
               window.__textemReplySendTarget = function(id) {
                 if (id !== requestId || route(location.href) !== targetRoute ||
@@ -140,7 +158,11 @@ enum ReplyAutomation {
 
               var confirmStarted = Date.now();
               (function confirmSubmission() {
-                if (valueOf(box) === '') { post({ ok: true }); return; }
+                if (valueOf(box) === '') {
+                  delete window.__textemReplySendTarget;
+                  delete window.__textemCancelReply;
+                  post({ ok: true }); return;
+                }
                 if (Date.now() - confirmStarted > \(timeouts.confirmMilliseconds)) {
                   var fresh = Array.from(document.querySelectorAll(
                     'textarea[data-e2e-message-input-box], mws-message-compose textarea, mws-message-compose [contenteditable="true"]'))
@@ -161,7 +183,7 @@ enum ReplyAutomation {
                     } });
                   return;
                 }
-                setTimeout(confirmSubmission, 100);
+                retry(confirmSubmission);
               })();
             })();
           })();

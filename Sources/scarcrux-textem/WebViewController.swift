@@ -776,6 +776,7 @@ final class WebViewController: NSViewController {
     }
 
     func prepareForAppLock() -> String? {
+        if isViewLoaded { webView.evaluateJavaScript(ReplyAutomation.cancel, completionHandler: nil) }
         attachmentDownloadGate.revokeClick()
         let computed = Self.interruptedReplyNotice(
             active: activeReply != nil, dispatched: replyWasDispatched, queued: !replyQueue.isEmpty)

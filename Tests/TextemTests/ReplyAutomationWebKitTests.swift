@@ -22,10 +22,6 @@ final class ReplyAutomationWebKitTests: XCTestCase {
     // .invalid (RFC 2606) origin: nothing here can reach Google or any network.
     private static let origin = "https://textem-fixture.invalid"
 
-    override func setUpWithError() throws {
-        try super.setUpWithError()
-        try OnScreenTestGate.require("ReplyAutomationWebKitTests")
-    }
 
     private static let fixtureHTML = """
     <!doctype html><html><body>
@@ -202,6 +198,7 @@ final class ReplyAutomationWebKitTests: XCTestCase {
                           nativeRequestID: String = "req-1",
                           invalidateRouteAtNativeSend: Bool = false,
                           confirmMilliseconds: Int = 2_500) throws -> Outcome {
+        try OnScreenTestGate.require("ReplyAutomationWebKitTests")
         let collector = ResultCollector()
         let config = WKWebViewConfiguration()
         config.userContentController.add(collector, name: WebBridge.handlerName)
@@ -269,6 +266,23 @@ final class ReplyAutomationWebKitTests: XCTestCase {
     }
 
     // MARK: Tests
+
+    func testLockClearsOnlyUneditedInjectedReply() throws {
+        let web = WKWebView(frame: NSRect(x: 0, y: 0, width: 800, height: 600))
+        let waiter = LoadWaiter(expectation(description: "loaded"))
+        web.navigationDelegate = waiter
+        web.loadHTMLString(Self.fixtureHTML, baseURL: URL(string: "\(Self.origin)/web/conversations/A"))
+        wait(for: [waiter.loaded], timeout: 10)
+        let script = try XCTUnwrap(ReplyAutomation.script(requestID: "cancel", text: "Fixture", conversationID: "A"))
+        for edited in [false, true] {
+            XCTAssertNil(evaluate(web, script).error)
+            XCTAssertEqual(evaluate(web, "document.querySelector('textarea').value").result as? String, "Fixture")
+            if edited { _ = evaluate(web, "document.querySelector('textarea').value = 'Edited'") }
+            XCTAssertNil(evaluate(web, ReplyAutomation.cancel).error)
+            XCTAssertEqual(evaluate(web, "document.querySelector('textarea').value").result as? String, edited ? "Edited" : "")
+            XCTAssertEqual(evaluate(web, "typeof window.__textemReplySendTarget").result as? String, "undefined")
+        }
+    }
 
     func testRepliesIntoTheNotifiedThreadNotTheOpenOne() throws {
         let o = try runReply(target: "A", startOpen: "B")
