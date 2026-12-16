@@ -623,15 +623,31 @@ final class WebViewController: NSViewController {
         processNextReplyIfReady()
     }
 
+    private var markingRead = false
+
     func markRead(_ conversationID: String) async -> Bool {
         guard isViewLoaded, bridgeReady, !OfflineMode.enabled, !AppLock.shared.isLocked,
-              !DemoMode.isEnabled, activeReply == nil, let url = webView.url,
+              !DemoMode.isEnabled, !markingRead, activeReply == nil, replyQueue.isEmpty,
+              pendingOpenConversationID == nil, let url = webView.url,
               WebNavigationPolicy.isAllowedBridgeOrigin(scheme: url.scheme ?? "", host: url.host ?? "") else {
             NotificationDiagnostics.record("mark_read_page_unavailable")
             return false
         }
+        markingRead = true
+        defer { markingRead = false }
+        let background = !NSApp.isActive
+        let activation = NotificationCenter.default.addObserver(
+            forName: NSApplication.willBecomeActiveNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.webView.evaluateJavaScript("window.__textemStopMarkRead = true", in: nil,
+                                                 in: .defaultClient, completionHandler: nil)
+            }
+        }
+        defer { NotificationCenter.default.removeObserver(activation) }
+        NotificationDiagnostics.record(background ? "mark_read_background" : "mark_read_menu")
         let result = try? await webView.callAsyncJavaScript("window.__textemStopMarkRead = false;\n" + MarkRead.script,
-            arguments: ["conversationID": conversationID], in: nil, contentWorld: .defaultClient)
+            arguments: ["conversationID": conversationID, "backgroundRead": background], in: nil, contentWorld: .defaultClient)
         if result as? Bool == true {
             NotificationDiagnostics.record("mark_read_confirmed")
             return true
@@ -640,7 +656,7 @@ final class WebViewController: NSViewController {
         switch result as? String {
         case "origin", "row_missing", "trigger_missing", "trigger_ambiguous", "already_open",
              "interrupted", "action_missing", "menu_unlinked", "action_ambiguous", "row_lost",
-             "still_unread", "state_unknown":
+             "still_unread", "state_unknown", "unsafe_route", "draft_or_dialog", "restore_blocked", "restore_failed":
             NotificationDiagnostics.record("mark_read_" + (result as? String ?? "unknown"))
         default:
             NotificationDiagnostics.record("mark_read_script_failed")

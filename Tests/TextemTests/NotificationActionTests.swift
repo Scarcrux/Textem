@@ -63,4 +63,64 @@ import UserNotifications
         let direct = try await mark("A")
         XCTAssertTrue(direct)
     }
+
+    func testBackgroundReadRestoresPreviousThreadAndProtectsDrafts() async throws {
+        let web = WKWebView()
+        web.loadHTMLString("""
+        <body><textarea>draft</textarea>
+        <mws-conversation-list-item data-e2e-is-unread="false">
+          <a href="/web/conversations/A">First</a>
+        </mws-conversation-list-item>
+        <mws-conversation-list-item data-e2e-is-unread="true">
+          <a href="/web/conversations/B">Second</a>
+        </mws-conversation-list-item>
+        <script>
+        function updateView() {
+          for (const a of document.links) a.setAttribute('aria-selected', String(a.href === location.href));
+        }
+        window.addEventListener('popstate', updateView);
+        document.addEventListener('click', event => {
+          event.preventDefault();
+          history.pushState({}, '', event.target.href);
+          updateView();
+          event.target.parentElement.setAttribute('data-e2e-is-unread','false');
+        });
+        </script></body>
+        """, baseURL: URL(string: "https://messages.google.com/web/conversations/A"))
+        for _ in 0..<100 {
+            if !web.isLoading, web.url != nil { break }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        func run() async throws -> Bool {
+            try await web.callAsyncJavaScript(MarkRead.script,
+                arguments: ["conversationID": "B", "backgroundRead": true],
+                in: nil, contentWorld: .defaultClient) as? Bool == true
+        }
+        let blocked = try await run()
+        XCTAssertFalse(blocked)
+        _ = try await web.evaluateJavaScript("document.querySelector('textarea').value = ''")
+        _ = try await web.callAsyncJavaScript("window.__textemStopMarkRead = true", arguments: [:],
+                                              in: nil, contentWorld: .defaultClient)
+        let interrupted = try await run()
+        XCTAssertFalse(interrupted)
+        _ = try await web.callAsyncJavaScript("window.__textemStopMarkRead = false", arguments: [:],
+                                              in: nil, contentWorld: .defaultClient)
+        let before = try await web.evaluateJavaScript("document.querySelectorAll('mws-conversation-list-item')[1].getAttribute('data-e2e-is-unread')")
+        XCTAssertEqual(before as? String, "true")
+        let marked = try await run()
+        XCTAssertTrue(marked)
+        let state = try await web.evaluateJavaScript("Array.from(document.querySelectorAll('mws-conversation-list-item'), r => r.getAttribute('data-e2e-is-unread'))")
+        XCTAssertEqual(state as? [String], ["false", "false"])
+        XCTAssertEqual(web.url?.path, "/web/conversations/A")
+
+        _ = try await web.evaluateJavaScript("""
+        history.pushState({}, '', '/web/conversations');
+        document.querySelectorAll('mws-conversation-list-item')[1].setAttribute('data-e2e-is-unread','true');
+        """)
+        let fromInbox = try await run()
+        XCTAssertTrue(fromInbox)
+        let selected = try await web.evaluateJavaScript("document.querySelectorAll('a[aria-selected=true]').length")
+        XCTAssertEqual(selected as? Int, 0)
+        XCTAssertEqual(web.url?.path, "/web/conversations")
+    }
 }
