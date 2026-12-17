@@ -63,6 +63,7 @@ final class WebViewController: NSViewController {
     private let accountID: UUID
     // The account's isolated session store.
     private let dataStore: WKWebsiteDataStore
+    private var dockAttention = DockAttention()
     private var activityTracker = ConversationActivityTracker()
     private var attachmentDownloadGate: GoogleAttachmentDownloadGate
     private var lastDiagnosticAt: Date?
@@ -364,10 +365,18 @@ final class WebViewController: NSViewController {
             CodeAutoCopy.shared.received(code, enabled: !isBackgroundAccount && Preferences.autoCopyCodes && !HarnessPlant.suppressAutoCopy.isPlanted,
                                          locked: AppLock.shared.isLocked)
         }
+        // Resolve against explicit rows, never infer that a scrolled-out
+        // conversation was read. Cancel before repainting the aggregate badge.
+        let finished = dockAttention.resolve(Set(rows.lazy.filter { !$0.isUnread }.map(\.id)))
+        for id in finished { NSApp.cancelUserAttentionRequest(id) }
+        if !finished.isEmpty {
+            NotificationDiagnostics.record("dock_attention_cancelled", values: ["requests": finished.count])
+        }
         let audibleEvents = events.filter { !ConversationMute.shared.contains(accountID, $0.id) }
         if let attention = Preferences.dockBounce.request(newMessages: audibleEvents.count, appActive: NSApp.isActive,
                                                           menuBarOnly: Preferences.menuBarOnly) {
-            NSApp.requestUserAttention(attention)
+            let request = NSApp.requestUserAttention(attention)
+            dockAttention.track(request, conversations: Set(audibleEvents.map(\.id)))
         }
         let plan = ReceivedCodes.plan(events: events, changed: activityTracker.changedRows,
                                       notify: Self.shouldNotify(appActive: NSApp.isActive && !isBackgroundAccount, locked: AppLock.shared.isLocked,
@@ -897,7 +906,12 @@ final class WebViewController: NSViewController {
 
     // Detach the web view before this controller is replaced (account switch)
     // so it stops loading, drops the bridge handler, and can deallocate.
+    func clearDockAttention() {
+        for id in dockAttention.reset() { NSApp.cancelUserAttentionRequest(id) }
+    }
+
     func teardown() {
+        clearDockAttention()
         monitorLockedHeartbeat(locked: false)
         updateLayoutWarning(unreadable: false)
         stallCheck?.cancel()

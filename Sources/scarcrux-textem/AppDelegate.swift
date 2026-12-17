@@ -230,6 +230,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {
+        windowController?.clearDockAttention()
         appLock.setAway(windowController?.window?.isVisible != true || windowController?.window?.isMiniaturized == true)
         offerUnlockForFocusedWindow()
     }

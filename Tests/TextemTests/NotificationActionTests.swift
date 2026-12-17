@@ -4,6 +4,19 @@ import UserNotifications
 @testable import scarcrux_textem
 
 @MainActor final class NotificationActionTests: XCTestCase {
+    func testReadStopsOnlyTheMatchingDockAttention() {
+        var pending = DockAttention()
+        pending.track(11, conversations: ["a", "b"])
+        pending.track(12, conversations: ["a"])
+        XCTAssertEqual(pending.resolve(["other"]), [])
+        XCTAssertEqual(pending.resolve(["a"]), [12])
+        XCTAssertEqual(pending.resolve(["a"]), [])
+        XCTAssertEqual(pending.resolve(["b"]), [11])
+        pending.track(13, conversations: ["c"])
+        XCTAssertEqual(pending.reset(), [13])
+        XCTAssertEqual(pending.resolve(["c"]), [])
+    }
+
     func testActionsAndMuteScope() throws {
         let categories = NotificationManager.categories()
         let message = try XCTUnwrap(categories.first { $0.identifier == "textem.message" })

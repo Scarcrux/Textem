@@ -67,9 +67,22 @@ final class MainWindowController: NSWindowController {
         }
     }
 
+    func clearDockAttention() {
+        for page in pages.values { page.clearDockAttention() }
+    }
+
     private func updateBadge() {
         let count = unread.values.reduce(0, +)
-        NSApp.dockTile.badgeLabel = count > 0 ? String(count) : nil
+        let tile = NSApp.dockTile
+        let label = count > 0 ? String(count) : nil
+        let changed = tile.badgeLabel != label
+        tile.badgeLabel = label
+        if changed {
+            tile.display()
+            NotificationDiagnostics.record("dock_badge_updated", values: [
+                "total": count, "matched": tile.badgeLabel == label ? 1 : 0
+            ])
+        }
         onUnreadCountChanged?(count)
     }
 
