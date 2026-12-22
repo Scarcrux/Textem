@@ -211,9 +211,25 @@ final class NotificationManager: NSObject {
         NotificationDiagnostics.record("reply_received")
         guard await unlockForNotificationAction() else {
             NotificationDiagnostics.record("reply_authorization_cancelled")
+            // Keep the reply in memory and say so. The notice never carries
+            // the text: it may post while Textem is locked.
+            heldReplies.append((text, accountID, conversationID))
+            postNotice("Reply not sent. Unlock Textem to send it.")
             return
         }
         onReply?(text, accountID, conversationID)
+        flushHeldReplies()
+    }
+
+    /// Replies whose unlock was cancelled, held in memory only.
+    private(set) var heldReplies: [(text: String, accountID: UUID?, conversationID: String?)] = []
+    var postNotice: (String) -> Void = { NotificationManager.shared.notifyInfo($0) }
+    /// Sends replies held by a cancelled unlock, once, after Textem unlocks.
+    func flushHeldReplies() {
+        guard !appLock.isLocked, !heldReplies.isEmpty else { return }
+        let held = heldReplies
+        heldReplies = []
+        for reply in held { onReply?(reply.text, reply.accountID, reply.conversationID) }
     }
 
     func performOpen(accountID: UUID?, conversationID: String?) async {

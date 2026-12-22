@@ -16,7 +16,23 @@ enum DemoMode {
     /// `--demo-capture`: demo mode that saves its own screenshots — the
     /// conversation list, then the most recent conversation opened — and
     /// writes `done.json` listing them, so no one has to press anything.
-    static var capturesAutomatically: Bool { ProcessInfo.processInfo.arguments.contains("--demo-capture") }
+    static var capturesAutomatically: Bool {
+        capturesAutomatically(arguments: ProcessInfo.processInfo.arguments, debugBuild: isDebugBuild)
+    }
+
+    static var isDebugBuild: Bool {
+        #if DEBUG
+        true
+        #else
+        false
+        #endif
+    }
+
+    static func capturesAutomatically(arguments: [String], debugBuild: Bool) -> Bool {
+        // Release builds ignore it: capture opens real conversations, which
+        // marks them read on the phone.
+        debugBuild && arguments.contains("--demo-capture")
+    }
 
     static var captureDirectory: URL {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
