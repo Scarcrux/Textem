@@ -217,19 +217,40 @@ final class NotificationManager: NSObject {
             postNotice("Reply not sent. Unlock Textem to send it.")
             return
         }
+        // Held replies are older than this one: they go first, in the order
+        // they were typed, and only if the user confirms them.
+        await flushHeldReplies()
         onReply?(text, accountID, conversationID)
-        flushHeldReplies()
     }
 
     /// Replies whose unlock was cancelled, held in memory only.
     private(set) var heldReplies: [(text: String, accountID: UUID?, conversationID: String?)] = []
     var postNotice: (String) -> Void = { NotificationManager.shared.notifyInfo($0) }
-    /// Sends replies held by a cancelled unlock, once, after Textem unlocks.
-    func flushHeldReplies() {
+    /// Asks the user whether to send replies held by a cancelled unlock. A
+    /// held reply may be hours old, so it never goes out silently.
+    var confirmHeldReplies: ([(text: String, accountID: UUID?, conversationID: String?)]) async -> Bool = {
+        NotificationManager.askToSendHeldReplies(count: $0.count)
+    }
+    /// Offers replies held by a cancelled unlock once, after Textem unlocks:
+    /// Send delivers them in their original order, Discard drops them.
+    func flushHeldReplies() async {
         guard !appLock.isLocked, !heldReplies.isEmpty else { return }
         let held = heldReplies
         heldReplies = []
+        guard await confirmHeldReplies(held) else {
+            NotificationDiagnostics.record("held_replies_discarded")
+            return
+        }
         for reply in held { onReply?(reply.text, reply.accountID, reply.conversationID) }
+    }
+
+    private static func askToSendHeldReplies(count: Int) -> Bool {
+        let alert = NSAlert()
+        alert.messageText = count == 1 ? "Send the held reply?" : "Send \(count) held replies?"
+        alert.informativeText = "Textem was locked when you replied from a notification, so the reply was not sent. It may be out of date now."
+        alert.addButton(withTitle: "Send")
+        alert.addButton(withTitle: "Discard")
+        return alert.runModal() == .alertFirstButtonReturn
     }
 
     func performOpen(accountID: UUID?, conversationID: String?) async {

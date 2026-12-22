@@ -265,7 +265,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
 
     private func appLockChanged() {
         windowController?.refreshLockPresentation()
-        if !appLock.isLocked { NotificationManager.shared.flushHeldReplies() }
+        if !appLock.isLocked { Task { await NotificationManager.shared.flushHeldReplies() } }
         if appLock.isLocked {
             NotificationManager.shared.hideDeliveredForAppLock()
             settingsWindowController?.close()
