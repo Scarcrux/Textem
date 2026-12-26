@@ -18,8 +18,10 @@ repos:
         language: system
         pass_filenames: false
         files: ^(tools/gen-docs\.py|docs/docs/|docs/whats-new/|CHANGELOG\.md)
-      - id: swift-test
-        name: swift test
-        entry: xcrun --toolchain XcodeDefault swift test --jobs 4
+      # Compiles the app and its tests but runs nothing: Swift tests run in the
+      # VM (and on CI after a push), never on the owner's Mac.
+      - id: swift-build
+        name: swift build (app and tests, no test run)
+        entry: xcrun --toolchain XcodeDefault swift build --build-tests --jobs 4
         language: system
         pass_filenames: false
