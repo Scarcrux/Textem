@@ -1375,9 +1375,12 @@ extension WebViewController: WKNavigationDelegate {
             : Self.isAllowedNavigationURL(url)
         guard isAllowed else {
             // Only explicit user gestures may launch another application. A
-            // script/redirect to an untrusted origin is simply blocked.
+            // script/redirect to an untrusted origin is blocked and named.
             if navigationAction.navigationType == .linkActivated {
                 NSWorkspace.shared.open(url)
+            } else if let host = WebNavigationPolicy.blockedPageHost(url, isEmbeddedFrame: isEmbeddedFrame,
+                                                                     userClicked: false) {
+                BlockedPageBar.show(url, host: host, over: webView)
             }
             decisionHandler(.cancel)
             return

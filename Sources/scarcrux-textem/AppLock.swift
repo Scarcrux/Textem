@@ -163,6 +163,11 @@ final class AppLock: ObservableObject {
         return !isLocked
     }
 
+    #if DEBUG
+    /// Tests only: shows how code behaves while locked, without a macOS prompt.
+    func setLockedForTesting(_ locked: Bool) { isLocked = locked }
+    #endif
+
     func lock() {
         awayTask?.cancel()
         cancelAuthentication()

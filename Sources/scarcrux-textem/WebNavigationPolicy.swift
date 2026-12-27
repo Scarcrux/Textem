@@ -12,10 +12,18 @@ enum WebNavigationPolicy {
 
     static func isAllowedTopLevelURL(_ url: URL) -> Bool {
         if isEmptyAboutPage(url) { return true }
-        guard isHTTPS(url), let host = url.host?.lowercased() else { return false }
-        // gstatic and googleusercontent serve resources/user content; neither
-        // needs to become the address-bar-less top-level application page.
-        return Self.host(host, isWithin: "google.com")
+        // Only Messages and its account sign-in flow can own a window.
+        // Embedded resources have a separate policy below.
+        guard isHTTPS(url), url.user == nil, url.password == nil,
+              url.port == nil || url.port == 443, let host = url.host?.lowercased() else { return false }
+        return host == "messages.google.com" || host == "accounts.google.com"
+    }
+
+    /// The host to name when a window's page is refused, or nil when no notice
+    /// is due: allowed pages, frames, and link clicks (those open the browser).
+    static func blockedPageHost(_ url: URL, isEmbeddedFrame: Bool, userClicked: Bool) -> String? {
+        guard !isEmbeddedFrame, !userClicked, isHTTPS(url), !isAllowedTopLevelURL(url) else { return nil }
+        return url.host?.lowercased()
     }
 
     static func isAllowedEmbeddedURL(_ url: URL) -> Bool {
