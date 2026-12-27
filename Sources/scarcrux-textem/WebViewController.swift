@@ -339,7 +339,13 @@ final class WebViewController: NSViewController {
         }
     }
 
-    private func handleSnapshot(_ count: Int, rows: [ConversationSnapshot], domRows: Int) {
+    /// Where a received code goes. Replaced only by tests.
+    var observeReceivedCode: @MainActor (_ message: String, _ accountID: UUID, _ conversation: String) async -> Void = {
+        await NativeAutoFillCoordinator.shared.observe(message: $0, accountID: $1, conversation: $2)
+    }
+
+    // Not private so a test can drive one inbox update.
+    func handleSnapshot(_ count: Int, rows: [ConversationSnapshot], domRows: Int) {
         monitorLockedHeartbeat(locked: AppLock.shared.isLocked)
         updateLayoutWarning(unreadable: domRows > 0 && rows.isEmpty)
         renderedRowsSinceLoad = max(renderedRowsSinceLoad, domRows)
@@ -383,8 +389,7 @@ final class WebViewController: NSViewController {
                                                                        muted: Preferences.notificationsMuted),
                                       offerCopy: Preferences.copyCodeNotifications)
         for item in plan.store {
-            Task { await NativeAutoFillCoordinator.shared.observe(message: item.message, accountID: accountID,
-                                                                  conversation: item.conversation) }
+            Task { await observeReceivedCode(item.message, accountID, item.conversation) }
         }
         for (event, code) in plan.messageNotifications {
             NotificationManager.shared.notifyNewMessage(sender: event.sender, snippet: event.snippet,

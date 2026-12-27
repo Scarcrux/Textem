@@ -16,7 +16,8 @@ enum WebNavigationPolicy {
         // Embedded resources have a separate policy below.
         guard isHTTPS(url), url.user == nil, url.password == nil,
               url.port == nil || url.port == 443, let host = url.host?.lowercased() else { return false }
-        return host == "messages.google.com" || host == "accounts.google.com"
+        // gds.google.com is a step of Google's own account sign-in.
+        return host == "messages.google.com" || host == "accounts.google.com" || host == "gds.google.com"
     }
 
     /// The host to name when a window's page is refused, or nil when no notice
