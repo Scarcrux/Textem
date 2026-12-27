@@ -153,6 +153,21 @@ enum VMHarness {
         case "copy-code":
             // Press the in-conversation prompt's Copy Code button.
             reply(id, ["ok": delegate?.harnessPressCopyCode() ?? false])
+        case "preview-window":
+            // Capture only our own window. The SSH driver lacks Screen Recording
+            // access and cannot distinguish the main window from auxiliary ones.
+            guard configuration.fixture != nil, let window = delegate?.harnessMainWindow,
+                  window.isVisible, window.windowNumber > 0,
+                  let image = CGWindowListCreateImage(.null, .optionIncludingWindow,
+                                                      CGWindowID(window.windowNumber), .boundsIgnoreFraming),
+                  let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])
+            else { reply(id, ["ok": false]); return }
+            do {
+                try png.write(to: configuration.directory.appendingPathComponent("window.png"), options: .atomic)
+                reply(id, ["ok": true, "window": window.windowNumber])
+            } catch {
+                reply(id, ["ok": false])
+            }
         case "state":
             reply(id, state())
         case "js":

@@ -35,6 +35,12 @@ final class LockedContentController: NSViewController {
         cover.view.autoresizingMask = [.width, .height]
         container.addSubview(cover.view, positioned: .above, relativeTo: messages)
         container.cover = cover.view
+        #if DEBUG
+        if HarnessPlant.exposeMessages.isPlanted {
+            cover.view.isHidden = true
+            messages.alphaValue = 1
+        }
+        #endif
         view = container
     }
 

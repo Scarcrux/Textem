@@ -247,7 +247,80 @@ check_customization() {
   return 70
 }
 
+preview_window() {
+  local response
+  response=$(cmd '"op":"preview-window"') || return 70
+  [ "$(field "$response" ok)" = true ] || { echo 'Main window capture failed'; return 70; }
+  echo "Captured main window $(field "$response" window)"
+  ./preview "$H/window.png"
+}
+
+# Each surface gets its own fresh planted and clean launches. Only the OCR
+# helper can report a leak. A failed screencapture must never count as red.
+check_previews() {
+  local plant="$1" result=0 baseline=0 response
+  preview_stage=launch
+  launch "$plant" 1 || return 70
+  preview_stage=verify-plant
+  [[ "$(last_event started)" == *"\"plant\":\"$plant\""* ]] || return 70
+  preview_stage=unlock
+  response=$(cmd '"op":"unlock"') || return 70
+  [ "$(field "$response" ok)" = true ] || return 70
+  shortcut_state_is locked false || return 70
+  preview_stage=insert-canary
+  response=$(js "fixture.receive('A','Fixture','PINEAPPLE'); const label=document.createElement('div'); label.style.cssText='position:fixed;inset:30%;z-index:999999;background:white;color:black;font:48px Helvetica'; label.textContent='PINEAPPLE'; document.body.append(label); label.innerText") || return 70
+  [ "$(field "$response" result)" = PINEAPPLE ] || return 70
+  preview_stage=unlocked-window
+  sleep 1
+  preview_window || baseline=$?
+  echo "plant=$plant unlocked-window=$baseline (expected 1)"
+  [ "$baseline" = 1 ] || return 70
+  preview_stage=lock
+  response=$(cmd '"op":"lock"') || return 70
+  [ "$(field "$response" ok)" = true ] || return 70
+  shortcut_state_is locked true || return 70
+  if [ "$surface" = window ]; then
+    preview_stage=locked-window
+    preview_window || result=$?
+  else
+    preview_stage=open-mission-control
+    open -a "Mission Control" || return 70
+    sleep 1
+    preview_stage=guest-screencapture
+    local capture=0
+    /usr/sbin/screencapture -x -m "$H/overview.png" || capture=$?
+    open -a "Mission Control" || { preview_stage=close-mission-control; return 70; }
+    [ "$capture" = 0 ] && [ -s "$H/overview.png" ] || { echo "screencapture exit=$capture"; return 70; }
+    preview_stage=overview-ocr
+    ./preview overview < "$H/overview.png" || result=$?
+  fi
+  case "$result" in
+    1) verdict "$surface" "$plant" fail "canary visible while locked"; return 1 ;;
+    0) verdict "$surface" "$plant" pass "lock text visible and canary absent"; return 0 ;;
+    *) return 70 ;;
+  esac
+}
+
+run_preview_case() {
+  local preview_stage=preflight status=0
+  echo "Starting $surface plant=$1"
+  check_previews "$1" || status=$?
+  if [ "$status" = 70 ]; then
+    verdict "$surface" "$1" inconclusive "stage=$preview_stage"
+  fi
+  return "$status"
+}
+
 case "${1:-all}" in
+  window_pair|mission_control_pair)
+    surface="${1%_pair}"
+    [ "$(sysctl -n kern.hv_vmm_present 2>/dev/null)" = 1 ] || { echo 'Preview preflight failed: guest VM not detected'; exit 70; }
+    trap 'pkill -x Textem 2>/dev/null || true' EXIT
+    red=0
+    run_preview_case expose-messages || red=$?
+    [ "$red" = 1 ] || { echo "Expected planted failure, got exit $red"; exit 70; }
+    run_preview_case none
+    exit $? ;;
   customization_pair|customization_desktop_pair)
     [ "$(sysctl -n kern.hv_vmm_present 2>/dev/null)" = 1 ] || exit 70
     parent="$HOME"
