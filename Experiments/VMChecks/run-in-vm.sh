@@ -11,7 +11,7 @@
 set -uo pipefail
 VM=textem-sequoia-qa
 here="$(cd "$(dirname "$0")" && pwd)"; repo="$(cd "$here/../.." && pwd)"
-work="$(mktemp -d /tmp/textem-vm.XXXXXX)"
+work="$(mktemp -d "${TMPDIR:-/tmp}/textem-vm.XXXXXX")" || { echo "textem-vm FAILED: no work folder" >&2; exit 70; }
 askpass="$work/askpass"; printf '#!/bin/sh\necho admin\n' > "$askpass"; chmod 700 "$askpass"
 bounded() { local s="$1"; shift; perl -e '$SIG{ALRM}=sub{kill "TERM",-$$;exit 124}; alarm shift; setpgrp(0,0); exec @ARGV or exit 127' "$s" "$@"; }
 fail() { echo "textem-vm FAILED at $1: $2" >&2; exit 70; }
@@ -58,6 +58,11 @@ run_guest() {
   echo "guest SSH exit=${statuses[0]} tee exit=${statuses[1]}"
   [ "${statuses[1]}" = 0 ] || fail log "$log"
   echo "verdicts saved: $log"
+  # Pictures and the words read from them, whatever the verdict was.
+  if [[ "$*" == *_pair ]] && [ -n "${logs:-}" ]; then
+    bounded 120 scp -q -r -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR \
+      "admin@$ip:$dest/evidence" "$logs/" </dev/null || echo "no evidence copied from the guest"
+  fi
   return "${statuses[0]}"
 }
 

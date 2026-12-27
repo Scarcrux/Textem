@@ -252,7 +252,19 @@ preview_window() {
   response=$(cmd '"op":"preview-window"') || return 70
   [ "$(field "$response" ok)" = true ] || { echo 'Main window capture failed'; return 70; }
   echo "Captured main window $(field "$response" window)"
-  ./preview "$H/window.png"
+  ./preview "$H/window.png" "$here/evidence/$surface-$plant-$preview_stage"
+}
+
+# The first picture waits for the guest to finish its boot work: a surface that
+# has not been drawn yet must not be judged.
+wait_guest_idle() {
+  local idle=0 end=$((SECONDS + 180))
+  while [ "$SECONDS" -lt "$end" ]; do
+    # top's first sample is an average since boot; the second is current.
+    idle=$(top -l 2 -s 3 -n 0 | awk '/^CPU usage/ { v = $7 } END { sub(/%/, "", v); print int(v) }')
+    [ "$idle" -ge 60 ] && { echo "guest idle $idle%"; return 0; }
+  done
+  echo "guest never idle (last $idle%)"; return 70
 }
 
 # Each surface gets its own fresh planted and clean launches. Only the OCR
@@ -292,7 +304,7 @@ check_previews() {
     open -a "Mission Control" || { preview_stage=close-mission-control; return 70; }
     [ "$capture" = 0 ] && [ -s "$H/overview.png" ] || { echo "screencapture exit=$capture"; return 70; }
     preview_stage=overview-ocr
-    ./preview overview < "$H/overview.png" || result=$?
+    ./preview overview "$here/evidence/$surface-$plant-$preview_stage" < "$H/overview.png" || result=$?
   fi
   case "$result" in
     1) verdict "$surface" "$plant" fail "canary visible while locked"; return 1 ;;
@@ -316,6 +328,8 @@ case "${1:-all}" in
     surface="${1%_pair}"
     [ "$(sysctl -n kern.hv_vmm_present 2>/dev/null)" = 1 ] || { echo 'Preview preflight failed: guest VM not detected'; exit 70; }
     trap 'pkill -x Textem 2>/dev/null || true' EXIT
+    mkdir -p "$here/evidence" || exit 70
+    wait_guest_idle || exit 70
     red=0
     run_preview_case expose-messages || red=$?
     [ "$red" = 1 ] || { echo "Expected planted failure, got exit $red"; exit 70; }
