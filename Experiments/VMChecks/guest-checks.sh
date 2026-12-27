@@ -267,6 +267,32 @@ wait_guest_idle() {
   echo "guest never idle (last $idle%)"; return 70
 }
 
+# Guest only. A screencapture run over SSH shows no other program's windows
+# without Screen Recording. Where this guest already has System Integrity
+# Protection off, grant it to the SSH service in the guest's own database; it
+# stays in this VM image. The preflight below is what proves it worked.
+grant_guest_screen_capture() {
+  [ "$(sysctl -n kern.hv_vmm_present 2>/dev/null)" = 1 ] || return 0
+  local protection db='/Library/Application Support/com.apple.TCC/TCC.db'
+  protection=$(csrutil status)
+  echo "guest: $protection (session $(launchctl managername))"
+  case "$protection" in *disabled*) ;; *) echo 'guest: protection is on; no permission set'; return 0 ;; esac
+  local sql="INSERT OR REPLACE INTO access (service,client,client_type,auth_value,auth_reason,auth_version,indirect_object_identifier,flags) VALUES ('kTCCServiceScreenCapture','/usr/libexec/sshd-keygen-wrapper',1,2,4,1,'UNUSED',0);"
+  # admin/admin is the published login of the Tart base image.
+  if sudo -n sqlite3 "$db" "$sql" 2>/dev/null || echo admin | sudo -S -p '' sqlite3 "$db" "$sql"; then
+    echo 'guest: GRANTED Screen Recording to sshd-keygen-wrapper in the guest TCC database'
+    sudo -n killall tccd 2>/dev/null || echo admin | sudo -S -p '' killall tccd 2>/dev/null || true
+  else
+    echo 'guest: could not write the permission'
+  fi
+}
+
+# What a Mission Control pass proves: in this guest's macOS 15, the overview
+# picture of the whole screen, taken by a method shown just before to see the
+# unlocked Textem window, has the Spaces bar and not the planted word while
+# Textem is locked. It does not prove other macOS versions, real hardware, the
+# app switcher, or thumbnails the system cached before the lock.
+
 # Each surface gets its own fresh planted and clean launches. Only the OCR
 # helper can report a leak. A failed screencapture must never count as red.
 check_previews() {
@@ -287,6 +313,16 @@ check_previews() {
   preview_window || baseline=$?
   echo "plant=$plant unlocked-window=$baseline (expected 1)"
   [ "$baseline" = 1 ] || return 70
+  if [ "$surface" != window ]; then
+    # The overview is only evidence if the same capture sees the open window.
+    preview_stage=desktop-capture-preflight
+    local seen=0
+    open "$APP" || return 70
+    sleep 2
+    /usr/sbin/screencapture -x -m "$H/desktop.png" || return 70
+    ./preview "$H/desktop.png" "$here/evidence/$surface-$plant-$preview_stage" || seen=$?
+    [ "$seen" = 1 ] || { echo 'the guest cannot capture other windows'; return 70; }
+  fi
   preview_stage=lock
   response=$(cmd '"op":"lock"') || return 70
   [ "$(field "$response" ok)" = true ] || return 70
@@ -330,6 +366,7 @@ case "${1:-all}" in
     trap 'pkill -x Textem 2>/dev/null || true' EXIT
     mkdir -p "$here/evidence" || exit 70
     wait_guest_idle || exit 70
+    [ "$surface" = window ] || grant_guest_screen_capture
     red=0
     run_preview_case expose-messages || red=$?
     [ "$red" = 1 ] || { echo "Expected planted failure, got exit $red"; exit 70; }
