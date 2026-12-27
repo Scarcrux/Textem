@@ -85,6 +85,11 @@ final class StatusItemController: NSObject {
         // Reachable from here because in menu-bar-only mode there is no app
         // menu, so this is the only route to Settings without the window.
         menu.addItem(.separator())
+        if !AppLock.shared.isLocked {
+            let readAll = NSMenuItem(title: "Mark All as Read…", action: #selector(AppDelegate.markAllRead(_:)), keyEquivalent: "")
+            readAll.target = NSApp.delegate
+            menu.addItem(readAll)
+        }
         let settings = NSMenuItem(title: "Settings…", action: #selector(AppDelegate.showSettings(_:)), keyEquivalent: ",")
         settings.target = NSApp.delegate
         menu.addItem(settings)

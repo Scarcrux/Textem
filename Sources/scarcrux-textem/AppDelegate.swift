@@ -369,6 +369,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
                               action: #selector(dockCopyCode), keyEquivalent: "")
         copy.target = self
         menu.insertItem(copy, at: 1)
+        let readAll = NSMenuItem(title: "Mark All as Read…", action: #selector(markAllRead(_:)), keyEquivalent: "")
+        readAll.target = self
+        menu.addItem(readAll)
         let settings = NSMenuItem(title: "Settings…", action: #selector(showSettings(_:)), keyEquivalent: "")
         settings.target = self
         menu.addItem(settings)
@@ -390,6 +393,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         guard requireUnlocked() else { return }
         windowController?.webViewController.compose(nil)
         showMainWindow()
+    }
+
+    @objc func markAllRead(_ sender: Any?) {
+        guard requireUnlocked(), let controller = windowController else { return }
+        Task { @MainActor in
+            let unread = await controller.unreadConversations()
+            let count = unread.count
+            guard !appLock.isLocked else { return }
+            NSApp.activate(ignoringOtherApps: true)
+            guard count > 0 else {
+                presentInfo(unread.unchecked
+                    ? "Textem couldn’t check for unread conversations. Try again in a moment."
+                    : "There are no unread conversations to mark.")
+                return
+            }
+            let alert = NSAlert()
+            alert.messageText = count == 1 ? "Mark 1 conversation as read?"
+                : "Mark \(count) conversations as read?"
+            alert.informativeText = "Textem opens each one in turn. Senders may see read receipts."
+            alert.addButton(withTitle: "Mark as Read")
+            alert.addButton(withTitle: "Cancel")
+            guard alert.runModal() == .alertFirstButtonReturn, !appLock.isLocked else { return }
+            let marked = await controller.markAllRead()
+            if marked < count && !appLock.isLocked {
+                presentInfo("Marked \(marked) of \(count) as read. Check the rest in Textem.")
+            }
+        }
     }
 
     @objc private func dockToggleMute() {

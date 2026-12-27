@@ -136,4 +136,77 @@ import UserNotifications
         XCTAssertEqual(selected as? Int, 0)
         XCTAssertEqual(web.url?.path, "/web/conversations")
     }
+
+    func testUncheckedPagesAreNotReportedAsNothingUnread() {
+        typealias Summary = MainWindowController.UnreadSummary
+        XCTAssertTrue(Summary([]).unchecked)
+        XCTAssertTrue(Summary([nil]).unchecked)
+        XCTAssertTrue(Summary([0, nil]).unchecked)
+        XCTAssertFalse(Summary([0, 0]).unchecked)
+        XCTAssertEqual(Summary([2, nil, 1]).count, 3)
+    }
+
+    func testMarkAllStopsWhenTypingStartsMidRun() async throws {
+        let web = WKWebView()
+        web.loadHTMLString("""
+        <body><textarea></textarea>
+        <mws-conversation-list-item data-e2e-is-unread="false"><a href="/web/conversations/A">A</a></mws-conversation-list-item>
+        <mws-conversation-list-item data-e2e-is-unread="true"><a href="/web/conversations/B">B</a></mws-conversation-list-item>
+        <mws-conversation-list-item data-e2e-is-unread="true"><a href="/web/conversations/C">C</a></mws-conversation-list-item>
+        <script>
+        document.addEventListener('click', event => {
+          event.preventDefault();
+          history.pushState({}, '', event.target.href);
+          event.target.parentElement.setAttribute('data-e2e-is-unread','false');
+          document.querySelector('textarea').value = 'typing';
+        });
+        </script></body>
+        """, baseURL: URL(string: "https://messages.google.com/web/conversations/A"))
+        for _ in 0..<100 {
+            if !web.isLoading, web.url != nil { break }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        func run(_ script: String) async throws -> Any? {
+            try await web.callAsyncJavaScript(script, arguments: [:], in: nil, contentWorld: .defaultClient)
+        }
+        let marked = try await run(MarkRead.allScript) as? Int
+        XCTAssertEqual(marked, 1)
+        let remaining = try await run(MarkRead.countScript) as? Int
+        XCTAssertEqual(remaining, 1)
+        XCTAssertEqual(web.url?.path, "/web/conversations/B")
+    }
+
+    func testMarkAllReadsEveryUnreadThreadAndReturns() async throws {
+        let web = WKWebView()
+        web.loadHTMLString("""
+        <body><textarea>draft</textarea>
+        <mws-conversation-list-item data-e2e-is-unread="false"><a href="/web/conversations/A">A</a></mws-conversation-list-item>
+        <mws-conversation-list-item data-e2e-is-unread="true"><a href="/web/conversations/B">B</a></mws-conversation-list-item>
+        <mws-conversation-list-item data-e2e-is-unread="true"><a href="/web/conversations/C">C</a></mws-conversation-list-item>
+        <script>
+        document.addEventListener('click', event => {
+          event.preventDefault();
+          history.pushState({}, '', event.target.href);
+          event.target.parentElement.setAttribute('data-e2e-is-unread','false');
+        });
+        </script></body>
+        """, baseURL: URL(string: "https://messages.google.com/web/conversations/A"))
+        for _ in 0..<100 {
+            if !web.isLoading, web.url != nil { break }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        func run(_ script: String) async throws -> Any? {
+            try await web.callAsyncJavaScript(script, arguments: [:], in: nil, contentWorld: .defaultClient)
+        }
+        let unread = try await run(MarkRead.countScript) as? Int
+        XCTAssertEqual(unread, 2)
+        let refused = try await run(MarkRead.allScript) as? String
+        XCTAssertEqual(refused, "draft_or_dialog")
+        _ = try await web.evaluateJavaScript("document.querySelector('textarea').value = ''")
+        let marked = try await run(MarkRead.allScript) as? Int
+        XCTAssertEqual(marked, 2)
+        let remaining = try await run(MarkRead.countScript) as? Int
+        XCTAssertEqual(remaining, 0)
+        XCTAssertEqual(web.url?.path, "/web/conversations/A")
+    }
 }

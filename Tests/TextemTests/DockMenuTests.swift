@@ -21,5 +21,6 @@ final class DockMenuTests: XCTestCase {
         XCTAssertEqual(menu.items.first { $0.title == "Mute Notifications" }?.state, .on)
         let titles = menu.items.map(\.title)
         XCTAssertTrue(titles.contains("Copy Latest Code") && titles.contains("Settings…"))
+        XCTAssertTrue(titles.contains("Mark All as Read…"))
     }
 }

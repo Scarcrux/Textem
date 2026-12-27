@@ -673,6 +673,34 @@ final class WebViewController: NSViewController {
         return false
     }
 
+    private var canBulkMarkRead: Bool {
+        guard isViewLoaded, bridgeReady, !OfflineMode.enabled, !AppLock.shared.isLocked,
+              !DemoMode.isEnabled, !markingRead, activeReply == nil, replyQueue.isEmpty,
+              pendingOpenConversationID == nil, let url = webView.url else { return false }
+        return WebNavigationPolicy.isAllowedBridgeOrigin(scheme: url.scheme ?? "", host: url.host ?? "")
+    }
+
+    /// nil when the page can't be checked (loading, busy, offline, locked):
+    /// that is not the same as having nothing unread.
+    func unreadConversationCount() async -> Int? {
+        guard canBulkMarkRead else { return nil }
+        let result = try? await webView.callAsyncJavaScript(MarkRead.countScript, contentWorld: .defaultClient)
+        return (result as? NSNumber)?.intValue
+    }
+
+    /// Returns how many conversations were confirmed read; nil if refused.
+    func markAllRead() async -> Int? {
+        guard canBulkMarkRead else { return nil }
+        markingRead = true
+        defer {
+            markingRead = false
+            processNextReplyIfReady()
+        }
+        let result = try? await webView.callAsyncJavaScript(
+            "window.__textemStopMarkRead = false;\n" + MarkRead.allScript, contentWorld: .defaultClient)
+        return (result as? NSNumber)?.intValue
+    }
+
     func openConversation(_ conversationID: String?) {
         guard !AppLock.shared.isLocked || HarnessPlant.openWhileLocked.isPlanted, !OfflineMode.enabled else { return }
         guard let conversationID, !conversationID.isEmpty else { return }
@@ -721,7 +749,7 @@ final class WebViewController: NSViewController {
     }
 
     private func processNextReplyIfReady() {
-        guard !AppLock.shared.isLocked, bridgeReady, activeReply == nil, !replyQueue.isEmpty else { return }
+        guard !AppLock.shared.isLocked, bridgeReady, !markingRead, activeReply == nil, !replyQueue.isEmpty else { return }
         let reply = replyQueue.removeFirst()
         activeReply = reply
         NotificationDiagnostics.record("reply_started")
