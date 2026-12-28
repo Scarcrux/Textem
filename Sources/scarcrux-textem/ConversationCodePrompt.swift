@@ -62,7 +62,7 @@ struct ConversationCodePrompt: Equatable {
     }
 
     // Scoped to the rendered, selected conversation. The inbox snippets and
-    // outgoing messages never supply this prompt.
+    // outgoing messages never supply this prompt, and a reply ends it.
     static let reader = #"""
     function textemCodeContext() {
       var empty = { url: location.href, messages: [] };
@@ -76,9 +76,10 @@ struct ConversationCodePrompt: Equatable {
       var entries = [];
       for (var i = messages.length - 1; i >= Math.max(0, messages.length - 12); i--) {
         var message = messages[i];
-        if (!message.getClientRects().length || getComputedStyle(message).visibility !== 'visible' || message.closest('[hidden], [aria-hidden="true"]') ||
-            message.matches('[is-outgoing="true"], [data-e2e-message-outgoing="true"]') ||
-            message.querySelector('[data-e2e-message-outgoing="true"], [is-outgoing="true"]')) continue;
+        if (!message.getClientRects().length || getComputedStyle(message).visibility !== 'visible' || message.closest('[hidden], [aria-hidden="true"]')) continue;
+        // Once you have replied, from here or the phone, the code is dealt with.
+        if (message.matches('[is-outgoing="true"], [data-e2e-message-outgoing="true"]') ||
+            message.querySelector('[data-e2e-message-outgoing="true"], [is-outgoing="true"]')) break;
         var parts = message.querySelectorAll('mws-text-message-part');
         var text = Array.from(parts, function(part) { return part.textContent || ''; }).join('\n').trim();
         if (text.length <= 2048 && /[0-9]{4}/.test(text)) {
@@ -92,8 +93,8 @@ struct ConversationCodePrompt: Equatable {
           }
           entries.push({text:text, index:i, timeMS:timeMS || 0});
         }
-        // Only the latest incoming message can offer Copy Code; an older code
-        // is stale once a newer text arrives (your own replies don't count).
+        // Only the latest message can offer Copy Code; an older code is stale
+        // once anything newer is in the conversation.
         break;
       }
       return { url: location.href, messages: entries };

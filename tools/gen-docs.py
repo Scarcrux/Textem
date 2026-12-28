@@ -117,7 +117,7 @@ PAGES = {
 <li>Other apps can read the clipboard in the meantime, so leave this off if that concerns you.</li>
 <li>It never copies while Textem is locked.</li></ul>"""),
     ("Copy from a conversation or another app", """
-<p>If the open conversation contains a detected verification code, choose <strong>Copy Code</strong> or use <strong>Show Message</strong> to find the original text. Check the age before using the code.</p>
+<p>If the open conversation contains a detected verification code, choose <strong>Copy Code</strong> or use <strong>Show Message</strong> to find the original text. Check the age before using the code. The bar goes away when a newer message arrives or you reply.</p>
 <p>To copy a fresh code while you are in another app, turn on <strong>Global Copy Latest Code shortcut</strong> in <strong>Settings &gt; Verification Codes</strong>. Choose <strong>Change Shortcut…</strong>, press a letter or number with at least two modifiers including Command or Control, then click <strong>Save</strong>. The global shortcut uses codes received in the active Textem account in the last three minutes.</p>"""),
     ("Textem Codes in AutoFill <span class=\"badge\">Experimental · macOS 15+</span>", """
 <p>Textem can also offer fresh codes in Safari's AutoFill, the way Apple's Messages app does. This is experimental and hasn't yet been confirmed showing up in every app.</p>
