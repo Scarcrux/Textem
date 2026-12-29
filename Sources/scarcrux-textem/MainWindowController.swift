@@ -94,6 +94,33 @@ final class MainWindowController: NSWindowController {
         return await page.markRead(conversationID)
     }
 
+    struct UnreadSummary: Equatable {
+        let count: Int
+        /// Some account, or every one, could not be checked.
+        let unchecked: Bool
+
+        init(_ counts: [Int?]) {
+            count = counts.compactMap { $0 }.reduce(0, +)
+            unchecked = counts.isEmpty || counts.contains(nil)
+        }
+    }
+
+    func unreadConversations() async -> UnreadSummary {
+        var counts: [Int?] = []
+        for page in Array(pages.values) { counts.append(await page.unreadConversationCount()) }
+        return UnreadSummary(counts)
+    }
+
+    /// Every signed-in account, one at a time.
+    func markAllRead() async -> Int {
+        var total = 0
+        for page in Array(pages.values) {
+            guard !appLock.isLocked else { break }
+            total += await page.markAllRead() ?? 0
+        }
+        return total
+    }
+
     func discardPage(_ id: UUID) {
         guard let page = pages.removeValue(forKey: id) else { return }
         page.onUnreadCountChanged = nil

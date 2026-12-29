@@ -1,3 +1,4 @@
+import AppKit
 import UserNotifications
 import XCTest
 @testable import scarcrux_textem
@@ -15,6 +16,18 @@ final class VMHarnessTests: XCTestCase {
         config.enabled = true
         config.plant = plant
         VMHarness.testOverride = config
+    }
+
+    func testPreviewPlantExposesTheLivePage() {
+        for defect in [HarnessPlant.exposeMessages, nil] {
+            plant(defect)
+            let cover = NSViewController()
+            cover.view = NSView()
+            let controller = LockedContentController(cover: cover, keepingAlive: NSView(),
+                                                     size: NSSize(width: 800, height: 600))
+            XCTAssertEqual(cover.view.isHidden, defect != nil)
+            XCTAssertEqual(controller.messagesView.alphaValue, defect == nil ? 0 : 1)
+        }
     }
 
     func testHarnessIsOffWithoutTheEnvironmentFlag() {

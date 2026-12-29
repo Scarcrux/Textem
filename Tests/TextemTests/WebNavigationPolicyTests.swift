@@ -7,6 +7,30 @@ final class WebNavigationPolicyTests: XCTestCase {
         XCTAssertTrue(topLevelAllowed("https://accounts.google.com/signin"))
     }
 
+    func testOnlyMessagesAndAccountsMayOwnTheWindow() {
+        for host in ["google.com", "www.google.com", "sites.google.com", "docs.google.com",
+                     "sub.accounts.google.com", "sub.messages.google.com", "messages.google.com:8443",
+                     "user@accounts.google.com", "myaccount.google.com", "x.gds.google.com",
+                     "gds.google.com.evil.example"] {
+            XCTAssertFalse(topLevelAllowed("https://\(host)/"), host)
+        }
+        XCTAssertTrue(topLevelAllowed("https://gds.google.com/web/recoveryoptions"))
+        XCTAssertTrue(topLevelAllowed("https://accounts.google.com:443/signin"))
+        XCTAssertTrue(embeddedAllowed("https://www.google.com/recaptcha/"))
+    }
+
+    func testRefusedRedirectIsNamedForTheNotice() throws {
+        func named(_ raw: String, frame: Bool = false, clicked: Bool = false) throws -> String? {
+            WebNavigationPolicy.blockedPageHost(try XCTUnwrap(URL(string: raw)),
+                                                isEmbeddedFrame: frame, userClicked: clicked)
+        }
+        XCTAssertEqual(try named("https://myaccount.google.com/security"), "myaccount.google.com")
+        XCTAssertNil(try named("https://accounts.google.com/signin"))
+        XCTAssertNil(try named("https://myaccount.google.com/", frame: true))
+        XCTAssertNil(try named("https://myaccount.google.com/", clicked: true))
+        XCTAssertNil(try named("mailto:someone@example.com"))
+    }
+
     func testResourceDomainsAreEmbeddedOnly() {
         XCTAssertTrue(embeddedAllowed("https://ssl.gstatic.com/example"))
         XCTAssertTrue(embeddedAllowed("https://lh3.googleusercontent.com/example"))

@@ -68,9 +68,11 @@ extension PopupWindowController: WKNavigationDelegate {
             ? WebNavigationPolicy.isAllowedEmbeddedURL(url)
             : WebNavigationPolicy.isAllowedTopLevelURL(url)
         guard isAllowed else {
-            if let url = navigationAction.request.url,
-               navigationAction.navigationType == .linkActivated {
+            if navigationAction.navigationType == .linkActivated {
                 NSWorkspace.shared.open(url)
+            } else if let host = WebNavigationPolicy.blockedPageHost(url, isEmbeddedFrame: isEmbeddedFrame,
+                                                                     userClicked: false) {
+                BlockedPageBar.show(url, host: host, over: webView)
             }
             decisionHandler(.cancel)
             return

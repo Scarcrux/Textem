@@ -34,7 +34,15 @@ final class ConversationCodePromptTests: XCTestCase {
     }
 
     func testWebKitReaderIgnoresOutgoingHiddenAndWrongThread() throws {
+        // This test once took 244 s on a slow VM. Each step is timed so a second
+        // stall says where it happened.
+        let start = Date()
+        func step(_ name: String) {
+            NSLog("STEP webkit-reader %@ at %.1f s", name, Date().timeIntervalSince(start))
+        }
+        step("creating web view")
         let web = WKWebView(frame: NSRect(x: 0, y: 0, width: 550, height: 400))
+        step("web view created")
         let loaded = expectation(description: "synthetic conversation loaded")
         let delegate = Loaded(loaded)
         web.navigationDelegate = delegate
@@ -44,7 +52,14 @@ final class ConversationCodePromptTests: XCTestCase {
           <mws-message-wrapper is-outgoing="true"><mws-text-message-part>My PIN is 9999</mws-text-message-part></mws-message-wrapper>
           <mws-message-wrapper hidden><mws-text-message-part>PIN 8888</mws-text-message-part></mws-message-wrapper>
           """, baseURL: URL(string: "https://textem-fixture.invalid/web/conversations/A"))
-        wait(for: [loaded], timeout: 10)
+        step("load requested")
+        let outcome = XCTWaiter().wait(for: [loaded], timeout: 10)
+        step("load wait over")
+        // Without the page every later check fails too and hides the cause.
+        guard outcome == .completed else {
+            XCTFail("the synthetic page did not load (waiter result \(outcome.rawValue)); see the STEP lines")
+            return
+        }
 
         func read(_ script: String, expected: [String]) {
             let result = expectation(description: "read conversation")
@@ -58,6 +73,7 @@ final class ConversationCodePromptTests: XCTestCase {
                 result.fulfill()
             }
             wait(for: [result], timeout: 5)
+            step("read done")
         }
         read(ConversationCodePrompt.readScript, expected: ["Your PIN is 4312"])
         let googleURL = try XCTUnwrap(URL(string: "https://messages.google.com/web/conversations/A"))
@@ -73,6 +89,7 @@ final class ConversationCodePromptTests: XCTestCase {
             revealed.fulfill()
         }
         wait(for: [revealed], timeout: 5)
+        step("reveal done")
         let stale = expectation(description: "reject changed message at same position")
         web.evaluateJavaScript("document.querySelector('mws-text-message-part').textContent = 'PIN 4891'; " + reveal) { value, error in
             XCTAssertNil(error)

@@ -10,7 +10,7 @@ generated HTML.
 import html, pathlib
 
 SITE = "https://textem.scarcrux.com"
-UPDATED = "2026-12-16"
+UPDATED = "2026-12-29"
 OUT = pathlib.Path("docs/docs")
 
 GROUPS = [
@@ -78,6 +78,7 @@ PAGES = {
 <p>When a text arrives and Textem isn't the frontmost app, a notification shows the sender and the message. Click it to open that exact conversation. The Dock icon and the menu-bar icon show your unread count.</p>"""),
     ("Read or mute a conversation", """
 <p>While Textem is in the background, choose <strong>Mark as Read</strong> on a notification. Textem briefly selects that conversation and returns to your previous view. If a draft or an interruption prevents confirmation, check the conversation in Textem.</p>
+<p>To read everything at once, choose <strong>Mark All as Read…</strong> from the File, Dock or menu-bar menu. Textem asks first, then opens each unread conversation that is loaded in the list. Senders may see read receipts.</p>
 <p>Choose <strong>Mute for 1 Hour</strong> to silence that conversation on this Mac. Other conversations can still notify you.</p>"""),
     ("Reply from the notification", """
 <ol><li>Hover over the notification and click <strong>Reply</strong>.</li>
@@ -358,8 +359,20 @@ def whats_new():
 <main id="main-content" tabindex="-1">
 <h1>What’s New</h1>
 <p class="lead">Release highlights, update instructions, and downloads for Textem.</p>
+<article class="release-entry" aria-labelledby="beta-10">
+<p class="release-date"><time datetime="2026-12-29">December 29, 2026</time> · Latest</p>
+<h2 id="beta-10">1.0 public beta 10</h2>
+<ul>
+<li>Choose <strong>Mark All as Read…</strong> from the File, Dock or menu-bar menu. Textem asks first, and senders may see read receipts.</li>
+<li>If you cancel the unlock after replying from a notification, Textem keeps the reply and asks after your next unlock whether to send or discard it.</li>
+<li>When Textem blocks a page, it now names the site and offers to open it in your browser.</li>
+<li>This release also includes security and privacy improvements.</li>
+</ul>
+<p>On beta 2 or later, choose <strong>Textem → Check for Updates…</strong>. On beta 1, download the app and replace the old copy in Applications.</p>
+<p class="release-links"><a href="https://github.com/Scarcrux/Textem/releases/download/v1.0.0-beta.10/Textem.dmg">Download beta 10</a><a href="https://github.com/Scarcrux/Textem/releases/tag/v1.0.0-beta.10">Full beta 10 release notes</a></p>
+</article>
 <article class="release-entry" aria-labelledby="beta-9">
-<p class="release-date"><time datetime="2026-12-16">December 16, 2026</time> · Latest</p>
+<p class="release-date"><time datetime="2026-12-16">December 16, 2026</time></p>
 <h2 id="beta-9">1.0 public beta 9</h2>
 <ul>
 <li>Choose <strong>Mark as Read</strong> or <strong>Mute for 1 Hour</strong> from a notification. Reading a conversation stops its Dock bounce and updates the badge.</li>

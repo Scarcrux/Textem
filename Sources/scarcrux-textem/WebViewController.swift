@@ -339,7 +339,13 @@ final class WebViewController: NSViewController {
         }
     }
 
-    private func handleSnapshot(_ count: Int, rows: [ConversationSnapshot], domRows: Int) {
+    /// Where a received code goes. Replaced only by tests.
+    var observeReceivedCode: @MainActor (_ message: String, _ accountID: UUID, _ conversation: String) async -> Void = {
+        await NativeAutoFillCoordinator.shared.observe(message: $0, accountID: $1, conversation: $2)
+    }
+
+    // Not private so a test can drive one inbox update.
+    func handleSnapshot(_ count: Int, rows: [ConversationSnapshot], domRows: Int) {
         monitorLockedHeartbeat(locked: AppLock.shared.isLocked)
         updateLayoutWarning(unreadable: domRows > 0 && rows.isEmpty)
         renderedRowsSinceLoad = max(renderedRowsSinceLoad, domRows)
@@ -383,8 +389,7 @@ final class WebViewController: NSViewController {
                                                                        muted: Preferences.notificationsMuted),
                                       offerCopy: Preferences.copyCodeNotifications)
         for item in plan.store {
-            Task { await NativeAutoFillCoordinator.shared.observe(message: item.message, accountID: accountID,
-                                                                  conversation: item.conversation) }
+            Task { await observeReceivedCode(item.message, accountID, item.conversation) }
         }
         for (event, code) in plan.messageNotifications {
             NotificationManager.shared.notifyNewMessage(sender: event.sender, snippet: event.snippet,
@@ -673,6 +678,34 @@ final class WebViewController: NSViewController {
         return false
     }
 
+    private var canBulkMarkRead: Bool {
+        guard isViewLoaded, bridgeReady, !OfflineMode.enabled, !AppLock.shared.isLocked,
+              !DemoMode.isEnabled, !markingRead, activeReply == nil, replyQueue.isEmpty,
+              pendingOpenConversationID == nil, let url = webView.url else { return false }
+        return WebNavigationPolicy.isAllowedBridgeOrigin(scheme: url.scheme ?? "", host: url.host ?? "")
+    }
+
+    /// nil when the page can't be checked (loading, busy, offline, locked):
+    /// that is not the same as having nothing unread.
+    func unreadConversationCount() async -> Int? {
+        guard canBulkMarkRead else { return nil }
+        let result = try? await webView.callAsyncJavaScript(MarkRead.countScript, contentWorld: .defaultClient)
+        return (result as? NSNumber)?.intValue
+    }
+
+    /// Returns how many conversations were confirmed read; nil if refused.
+    func markAllRead() async -> Int? {
+        guard canBulkMarkRead else { return nil }
+        markingRead = true
+        defer {
+            markingRead = false
+            processNextReplyIfReady()
+        }
+        let result = try? await webView.callAsyncJavaScript(
+            "window.__textemStopMarkRead = false;\n" + MarkRead.allScript, contentWorld: .defaultClient)
+        return (result as? NSNumber)?.intValue
+    }
+
     func openConversation(_ conversationID: String?) {
         guard !AppLock.shared.isLocked || HarnessPlant.openWhileLocked.isPlanted, !OfflineMode.enabled else { return }
         guard let conversationID, !conversationID.isEmpty else { return }
@@ -721,7 +754,7 @@ final class WebViewController: NSViewController {
     }
 
     private func processNextReplyIfReady() {
-        guard !AppLock.shared.isLocked, bridgeReady, activeReply == nil, !replyQueue.isEmpty else { return }
+        guard !AppLock.shared.isLocked, bridgeReady, !markingRead, activeReply == nil, !replyQueue.isEmpty else { return }
         let reply = replyQueue.removeFirst()
         activeReply = reply
         NotificationDiagnostics.record("reply_started")
@@ -1375,9 +1408,12 @@ extension WebViewController: WKNavigationDelegate {
             : Self.isAllowedNavigationURL(url)
         guard isAllowed else {
             // Only explicit user gestures may launch another application. A
-            // script/redirect to an untrusted origin is simply blocked.
+            // script/redirect to an untrusted origin is blocked and named.
             if navigationAction.navigationType == .linkActivated {
                 NSWorkspace.shared.open(url)
+            } else if let host = WebNavigationPolicy.blockedPageHost(url, isEmbeddedFrame: isEmbeddedFrame,
+                                                                     userClicked: false) {
+                BlockedPageBar.show(url, host: host, over: webView)
             }
             decisionHandler(.cancel)
             return

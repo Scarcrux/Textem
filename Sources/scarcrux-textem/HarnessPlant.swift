@@ -3,6 +3,7 @@
 // must go red when it is planted. In a release build `isPlanted` is always
 // false: the harness itself is compiled out.
 enum HarnessPlant: String, CaseIterable {
+    case exposeMessages = "expose-messages"
     case openWhileLocked = "open-while-locked"            // notification click opens before unlock
     case dropInterruptNotice = "drop-interrupt-notice"    // interrupted reply isn't reported
     case keepCodeCategory = "keep-code-category"          // locked banner keeps Copy Code (1.0b4 leak)

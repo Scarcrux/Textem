@@ -95,4 +95,63 @@ enum MarkRead {
     if (!finalRow) return 'row_lost';
     return state(finalRow) === 'true' ? 'still_unread' : 'state_unknown';
     """#
+
+    private static let unreadRows = #"""
+    const unreadRows = () => Array.from(document.querySelectorAll('mws-conversation-list-item')).filter(row =>
+      (row.getAttribute('data-e2e-is-unread') ??
+       row.querySelector('[data-e2e-is-unread]')?.getAttribute('data-e2e-is-unread')) === 'true' &&
+      textemConversationID(row.querySelector('a[href]')));
+    """#
+
+    static let countScript = """
+    \(ConversationDOM.helpers)
+    \(unreadRows)
+    return unreadRows().length;
+    """
+
+    // Google has no "mark all as read", so open each unread conversation in
+    // turn (its normal read effect), then return to where the user was.
+    // Returns how many were confirmed read, or a fixed refusal label.
+    static let allScript = """
+    \(ConversationDOM.helpers)
+    \(unreadRows)
+    \(allBody)
+    """
+
+    private static let allBody = #"""
+    if (location.origin !== 'https://messages.google.com' || !location.pathname.startsWith('/web/')) return 'origin';
+    // Asked again before every navigation: the person may start typing or
+    // open a dialog while this runs.
+    const busy = () => !!document.querySelector('[role="dialog"], [aria-modal="true"]') ||
+        Array.from(document.querySelectorAll('textarea, [contenteditable=true], input[type=text]'))
+          .some(el => (el.value ?? el.textContent).trim()) ||
+        Array.from(document.querySelectorAll('input[type=file]')).some(el => el.files.length);
+    if (busy()) return 'draft_or_dialog';
+    const wait = () => new Promise(resolve => setTimeout(resolve, 100));
+    const start = location.href;
+    const initialState = history.state;
+    const ids = unreadRows().map(row => textemConversationID(row.querySelector('a[href]')));
+    let count = 0;
+    for (const id of ids) {
+      if (window.__textemStopMarkRead || busy()) break;
+      const find = () => unreadRows().find(row => textemConversationID(row.querySelector('a[href]')) === id);
+      const link = find()?.querySelector('a[href]');
+      if (!link || (link.target && link.target !== '_self')) continue;
+      link.click();
+      for (let i = 0; i < 35 && find() && !window.__textemStopMarkRead; i++) await wait();
+      if (!find()) count++;
+    }
+    // Don't leave a conversation open that the user never chose: anything
+    // arriving in it would be marked read unseen.
+    if (!window.__textemStopMarkRead && !busy() && location.href !== start) {
+      const previous = Array.from(document.querySelectorAll('mws-conversation-list-item a[href]'))
+        .find(a => a.href === start);
+      if (previous) previous.click();
+      else {
+        history.replaceState(initialState, '', start);
+        window.dispatchEvent(new PopStateEvent('popstate', {state: initialState}));
+      }
+    }
+    return count;
+    """#
 }

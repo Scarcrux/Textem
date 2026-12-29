@@ -32,6 +32,7 @@ enum MainMenu {
 
         let file = section("File")
         command(file, "New Conversation", #selector(WebViewController.compose(_:)), "n")
+        command(file, "Mark All as Read…", #selector(AppDelegate.markAllRead(_:)))
         file.addItem(.separator())
         command(file, "Close Window", #selector(NSWindow.performClose(_:)), "w")
 
