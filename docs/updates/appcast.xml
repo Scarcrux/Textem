@@ -4,16 +4,16 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
     <channel>
         <title>Textem</title>
         <item>
-            <title>1.0b9</title>
-            <pubDate>Wed, 16 Dec 2026 20:02:53 -0500</pubDate>
+            <title>1.0b10</title>
+            <pubDate>Tue, 29 Dec 2026 11:35:43 -0500</pubDate>
             <link>https://textem.scarcrux.com/</link>
-            <sparkle:version>2026121604</sparkle:version>
-            <sparkle:shortVersionString>1.0b9</sparkle:shortVersionString>
+            <sparkle:version>2026122701</sparkle:version>
+            <sparkle:shortVersionString>1.0b10</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
-            <enclosure url="https://github.com/Scarcrux/Textem/releases/download/v1.0.0-beta.9/Textem-2026121604.zip" length="3438088" type="application/octet-stream" sparkle:edSignature="yzGuDPZxL5YLm2nat4L5sw67gOAJSzVprikvmet5kyeNTuC+fOpRLcxoImaRUN3mYJDTJPAItPhBBaXN1pJcCw=="></enclosure>
+            <enclosure url="https://github.com/Scarcrux/Textem/releases/download/v1.0.0-beta.10/Textem-2026122701.zip" length="3431182" type="application/octet-stream" sparkle:edSignature="Q5ccGk4vqSi89S4IrrTJyzCdHEf0SoXtNpuk2ltA3SOQljlVMRCakByc0qMjwgPZFFbImH47onJlbJ4QhtV6AQ=="></enclosure>
         </item>
     </channel>
 </rss><!-- sparkle-signatures:
-edSignature: s451TYQ/fJ3VMkx1/7gECFwQoGkQLhsJ2dMdFmnlS/LzVxvSyhT+ocYftMlWmRP0+nalEO3q2UT9wRjcyFnaAA==
-length: 1110
+edSignature: zzA66I0jcvQqthCwsm+XWtm6olpLtTyIFEZhoeoDOcXWtJil6WJv7iEFg7LxbzBup69GV6VnmWGYBPOH0hDlDw==
+length: 1113
 -->
