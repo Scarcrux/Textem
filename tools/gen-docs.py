@@ -10,7 +10,7 @@ generated HTML.
 import html, pathlib
 
 SITE = "https://textem.scarcrux.com"
-UPDATED = "2026-12-27"
+UPDATED = "2026-12-29"
 OUT = pathlib.Path("docs/docs")
 
 GROUPS = [
@@ -360,7 +360,7 @@ def whats_new():
 <h1>What’s New</h1>
 <p class="lead">Release highlights, update instructions, and downloads for Textem.</p>
 <article class="release-entry" aria-labelledby="beta-10">
-<p class="release-date"><time datetime="2026-12-27">December 27, 2026</time> · Latest</p>
+<p class="release-date"><time datetime="2026-12-29">December 29, 2026</time> · Latest</p>
 <h2 id="beta-10">1.0 public beta 10</h2>
 <ul>
 <li>Choose <strong>Mark All as Read…</strong> from the File, Dock or menu-bar menu. Textem asks first, and senders may see read receipts.</li>
