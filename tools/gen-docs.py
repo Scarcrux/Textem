@@ -359,8 +359,18 @@ def whats_new():
 <main id="main-content" tabindex="-1">
 <h1>What’s New</h1>
 <p class="lead">Release highlights, update instructions, and downloads for Textem.</p>
-<article class="release-entry" aria-labelledby="beta-10">
+<article class="release-entry" aria-labelledby="beta-11">
 <p class="release-date"><time datetime="2026-12-29">December 29, 2026</time> · Latest</p>
+<h2 id="beta-11">1.0 public beta 11</h2>
+<ul>
+<li>The <strong>Copy Code</strong> bar now goes away once you reply to the conversation.</li>
+<li>Fixed: turning App Lock off did nothing when <strong>Lock immediately when I switch away</strong> was on.</li>
+</ul>
+<p>On beta 2 or later, choose <strong>Textem → Check for Updates…</strong>. On beta 1, download the app and replace the old copy in Applications.</p>
+<p class="release-links"><a href="https://github.com/Scarcrux/Textem/releases/download/v1.0.0-beta.11/Textem.dmg">Download beta 11</a><a href="https://github.com/Scarcrux/Textem/releases/tag/v1.0.0-beta.11">Full beta 11 release notes</a></p>
+</article>
+<article class="release-entry" aria-labelledby="beta-10">
+<p class="release-date"><time datetime="2026-12-29">December 29, 2026</time></p>
 <h2 id="beta-10">1.0 public beta 10</h2>
 <ul>
 <li>Choose <strong>Mark All as Read…</strong> from the File, Dock or menu-bar menu. Textem asks first, and senders may see read receipts.</li>
