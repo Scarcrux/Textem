@@ -119,7 +119,10 @@ final class AppLock: ObservableObject {
     func setEnabled(_ enabled: Bool) async {
         guard enabled != isEnabled, !isLocked, !isAuthenticating else { return }
         let reason = enabled ? "Turn on the Textem app lock." : "Turn off the Textem app lock."
-        guard await verify(reason) else { return }
+        guard await verify(reason) else {
+            await lockIfStillAway()
+            return
+        }
         defaults.set(enabled, forKey: Self.enabledKey)
         isEnabled = enabled
         NotificationCenter.default.post(name: Preferences.settingsChanged, object: nil)
@@ -188,11 +191,20 @@ final class AppLock: ObservableObject {
         isAway = away
         // The system authentication dialog can temporarily take focus.
         if away && !isAuthenticating { promptedDuringFocus = false }
-        if away && lockOnFocusLoss && isEnabled && !isLocked {
+        // Textem's own prompt takes focus; that is not switching away.
+        if away && lockOnFocusLoss && isEnabled && !isLocked && !isAuthenticating {
             lock()
         } else {
             scheduleAwayLock()
         }
+    }
+
+    /// A prompt that was not approved may mean you left while it was up. Give
+    /// Textem a moment to come forward again before deciding.
+    private func lockIfStillAway() async {
+        guard lockOnFocusLoss, isAway else { return }
+        try? await Task.sleep(for: .seconds(1))
+        if lockOnFocusLoss && isAway { lock() }
     }
 
     func noteActivity() {

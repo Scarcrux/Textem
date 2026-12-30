@@ -13,6 +13,57 @@ final class AppLockTests: XCTestCase {
         return (try XCTUnwrap(UserDefaults(suiteName: suite)), suite)
     }
 
+    /// Turns App Lock off with "Lock immediately when I switch away" on. The
+    /// macOS prompt takes focus from Textem while it is up.
+    private func turnOffBehindThePrompt(
+        approved: Bool, returns: Bool, _ check: (AppLock) -> Void
+    ) async throws {
+        let (defaults, suite) = try isolatedDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(true, forKey: "requireAppUnlock")
+        var turningOff = false
+        var current: AppLock?
+        let lock = AppLock(defaults: defaults, authenticate: { _, _, _ in
+            guard turningOff else { return true }
+            current?.setAway(true)
+            if returns {
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(100))
+                    current?.setAway(false)
+                }
+            }
+            return approved
+        })
+        current = lock
+        lock.lockOnFocusLoss = true
+        let unlocked = await lock.unlock()
+        XCTAssertTrue(unlocked)
+        turningOff = true
+        await lock.setEnabled(false)
+        check(lock)
+    }
+
+    func testTurningAppLockOffSurvivesItsOwnPrompt() async throws {
+        try await turnOffBehindThePrompt(approved: true, returns: true) { lock in
+            XCTAssertFalse(lock.isEnabled)
+            XCTAssertFalse(lock.isLocked)
+        }
+    }
+
+    func testCancellingThePromptAndComingBackDoesNotLock() async throws {
+        try await turnOffBehindThePrompt(approved: false, returns: true) { lock in
+            XCTAssertTrue(lock.isEnabled)
+            XCTAssertFalse(lock.isLocked)
+        }
+    }
+
+    func testLeavingDuringAnUnapprovedPromptStillLocks() async throws {
+        try await turnOffBehindThePrompt(approved: false, returns: false) { lock in
+            XCTAssertTrue(lock.isEnabled)
+            XCTAssertTrue(lock.isLocked)
+        }
+    }
+
     func testOptInIsAuthenticatedAndRelaunchStartsLocked() async throws {
         let (defaults, suite) = try isolatedDefaults()
         defer { defaults.removePersistentDomain(forName: suite) }

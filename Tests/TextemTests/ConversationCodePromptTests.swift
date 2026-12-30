@@ -49,7 +49,6 @@ final class ConversationCodePromptTests: XCTestCase {
         web.loadHTMLString("""
           <mws-conversation-list-item><a href="/web/conversations/A" aria-selected="true">Test</a></mws-conversation-list-item>
           <mws-message-wrapper is-outgoing="false"><time datetime="2023-11-14T22:13:20Z"></time><mws-text-message-part>Your PIN is 4312</mws-text-message-part></mws-message-wrapper>
-          <mws-message-wrapper is-outgoing="true"><mws-text-message-part>My PIN is 9999</mws-text-message-part></mws-message-wrapper>
           <mws-message-wrapper hidden><mws-text-message-part>PIN 8888</mws-text-message-part></mws-message-wrapper>
           """, baseURL: URL(string: "https://textem-fixture.invalid/web/conversations/A"))
         step("load requested")
@@ -98,6 +97,62 @@ final class ConversationCodePromptTests: XCTestCase {
         }
         wait(for: [stale], timeout: 5)
         read("document.querySelector('a').href = '/web/conversations/B'; " + ConversationCodePrompt.readScript, expected: [])
+        _ = delegate
+    }
+
+    func testWebKitReaderDropsTheCodeAfterANewerMessageOrYourReply() throws {
+        let web = WKWebView(frame: NSRect(x: 0, y: 0, width: 550, height: 400))
+        let loaded = expectation(description: "synthetic conversation loaded")
+        let delegate = Loaded(loaded)
+        web.navigationDelegate = delegate
+        web.loadHTMLString("<body></body>",
+                           baseURL: URL(string: "https://textem-fixture.invalid/web/conversations/A"))
+        guard XCTWaiter().wait(for: [loaded], timeout: 10) == .completed else {
+            XCTFail("the synthetic page did not load")
+            return
+        }
+
+        func incoming(_ body: String) -> String {
+            "<mws-message-wrapper is-outgoing='false'>\(body)</mws-message-wrapper>"
+        }
+        func text(_ value: String) -> String { "<mws-text-message-part>\(value)</mws-text-message-part>" }
+        let image = "<mws-image-message-part><img alt='photo'></mws-image-message-part>"
+        let code = incoming(text("Your PIN is 4312"))
+        // Replies sent from this Mac and from the phone both arrive in the page
+        // as outgoing messages, marked on the wrapper or on a child.
+        let cases: [(name: String, html: String, expected: [String])] = [
+            ("code is latest", code, ["Your PIN is 4312"]),
+            ("newer incoming text", code + incoming(text("See you soon")), []),
+            ("newer incoming attachment only", code + incoming(image), []),
+            ("newer incoming code", code + incoming(text("Your PIN is 7788")), ["Your PIN is 7788"]),
+            ("reply marked on the wrapper",
+             code + "<mws-message-wrapper is-outgoing='true'>\(text("thanks"))</mws-message-wrapper>", []),
+            ("reply marked on a child",
+             code + "<mws-message-wrapper><div data-e2e-message-outgoing='true'>\(text("thanks"))</div></mws-message-wrapper>", []),
+            ("attachment-only reply",
+             code + "<mws-message-wrapper is-outgoing='true'>\(image)</mws-message-wrapper>", []),
+            ("hidden outgoing wrapper",
+             code + "<mws-message-wrapper is-outgoing='true' hidden>\(text("thanks"))</mws-message-wrapper>",
+             ["Your PIN is 4312"]),
+            ("reaction on the code",
+             incoming(text("Your PIN is 4312") + "<mws-reaction>\u{1F44D}</mws-reaction>"), ["Your PIN is 4312"]),
+            ("unsent draft", code + "<textarea>thanks</textarea>", ["Your PIN is 4312"]),
+            ("new code after your reply",
+             code + "<mws-message-wrapper is-outgoing='true'>\(text("thanks"))</mws-message-wrapper>"
+                 + incoming(text("Your PIN is 7788")), ["Your PIN is 7788"]),
+        ]
+        let thread = "<mws-conversation-list-item><a href='/web/conversations/A' aria-selected='true'>Test</a></mws-conversation-list-item>"
+        for item in cases {
+            let markup = try XCTUnwrap(ReplyAutomation.jsonString(thread + item.html))
+            let result = expectation(description: item.name)
+            web.evaluateJavaScript("document.body.innerHTML = \(markup); \(ConversationCodePrompt.readScript)") { value, error in
+                XCTAssertNil(error, item.name)
+                let entries = (value as? [String: Any])?["messages"] as? [[String: Any]]
+                XCTAssertEqual(entries?.compactMap { $0["text"] as? String }, item.expected, item.name)
+                result.fulfill()
+            }
+            wait(for: [result], timeout: 5)
+        }
         _ = delegate
     }
 
