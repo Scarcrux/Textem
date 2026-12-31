@@ -158,7 +158,7 @@ PAGES = {
     ("Menu bar and background", """
 <p>The menu-bar icon shows your unread count. Its menu has <strong>Show Textem</strong>, your accounts, <strong>Settings…</strong>, and quick switches for <strong>Launch at Login</strong>, <strong>Menu Bar Only</strong>, <strong>Mute Notifications</strong> and <strong>Quit When Window Closed</strong>.</p>
 <p>The same choices are in <strong>Textem &gt; Settings…</strong> under <strong>General</strong>: <strong>Launch at login</strong>, <strong>Start hidden</strong>, <strong>Menu bar only</strong> (hides the Dock icon) and <strong>Quit when the window is closed</strong>.</p>
-""" + shot("settings", "Textem Settings with General, Updates, Notifications and Verification Codes", "Textem's Settings window.", narrow=True)),
+""" + shot("settings", "Textem Settings with General, Updates and Notifications", "Textem's Settings window.", narrow=True)),
     ("Keyboard shortcuts", """
 <table class="keys"><thead><tr><th>Action</th><th>Shortcut</th></tr></thead><tbody>
 <tr><td>Show or hide Textem from any app</td><td>""" + k("⌥", "⌘", "M") + """</td></tr>
