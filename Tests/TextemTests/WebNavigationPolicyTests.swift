@@ -29,6 +29,13 @@ final class WebNavigationPolicyTests: XCTestCase {
         XCTAssertNil(try named("https://myaccount.google.com/", frame: true))
         XCTAssertNil(try named("https://myaccount.google.com/", clicked: true))
         XCTAssertNil(try named("mailto:someone@example.com"))
+        // Sign-in passes through here and succeeds without it: no notice.
+        XCTAssertNil(try named("https://accounts.youtube.com/accounts/SetSID"))
+        XCTAssertFalse(WebNavigationPolicy.isAllowedTopLevelURL(
+            try XCTUnwrap(URL(string: "https://accounts.youtube.com/accounts/SetSID"))))
+        // Only that exact address is quiet.
+        XCTAssertEqual(try named("https://www.youtube.com/"), "www.youtube.com")
+        XCTAssertEqual(try named("https://accounts.youtube.com.example.com/"), "accounts.youtube.com.example.com")
     }
 
     func testResourceDomainsAreEmbeddedOnly() {
