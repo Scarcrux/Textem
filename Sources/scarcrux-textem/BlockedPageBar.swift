@@ -10,7 +10,8 @@ final class BlockedPageBar: NSVisualEffectView {
         let bar = BlockedPageBar(url: url, host: host)
         view.addSubview(bar)
         NSLayoutConstraint.activate([
-            bar.topAnchor.constraint(equalTo: view.topAnchor),
+            // Below the title bar, where the window buttons are.
+            bar.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
             bar.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             bar.trailingAnchor.constraint(equalTo: view.trailingAnchor),
         ])

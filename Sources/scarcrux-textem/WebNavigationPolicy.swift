@@ -20,11 +20,17 @@ enum WebNavigationPolicy {
         return host == "messages.google.com" || host == "accounts.google.com" || host == "gds.google.com"
     }
 
+    /// Refused like any other address, but not worth a notice: Google's sign-in
+    /// passes through it to sign in to YouTube, and succeeds without it.
+    private static let quietlyRefusedHost = "accounts.youtube.com"
+
     /// The host to name when a window's page is refused, or nil when no notice
-    /// is due: allowed pages, frames, and link clicks (those open the browser).
+    /// is due: allowed pages, frames, link clicks (those open the browser) and
+    /// the quietly refused sign-in step.
     static func blockedPageHost(_ url: URL, isEmbeddedFrame: Bool, userClicked: Bool) -> String? {
         guard !isEmbeddedFrame, !userClicked, isHTTPS(url), !isAllowedTopLevelURL(url) else { return nil }
-        return url.host?.lowercased()
+        let host = url.host?.lowercased()
+        return host == quietlyRefusedHost ? nil : host
     }
 
     static func isAllowedEmbeddedURL(_ url: URL) -> Bool {
